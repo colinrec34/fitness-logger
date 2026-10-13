@@ -1,8 +1,15 @@
 services:
   app:
     build: .
+    # Never published on the LAN or Tailscale interfaces. Your devices reach
+    # the app through nginx (.home) or `tailscale serve` (http://colinrecker:3002),
+    # both of which connect to it here:
+    #   127.0.0.1   nginx, tailscale serve, deploy health checks
+    #   172.17.0.1  the docker0 bridge = host.docker.internal, which the
+    #               Glance status page uses for its health check
     ports:
-      - "3002:3000"
+      - "127.0.0.1:3002:3000"
+      - "172.17.0.1:3002:3000"
     environment:
       DATABASE_URL: postgresql://fitness:${POSTGRES_PASSWORD:-password}@postgres:5432/fitness
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
