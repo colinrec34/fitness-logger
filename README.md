@@ -6,6 +6,7 @@ A lightweight and responsive fitness logging app that tracks my weight and lifti
 
 - 🔐 JWT authentication
 - 📓 Logs for six different activities: weight tracking, weightlifting, surfing, hiking, running, and snorkeling
+- 🗓️ Weekly workout schedule with a "This Week" dashboard card and streak tracking — completion is detected from your existing logs
 - 📍 View outdoor activities on a map with React-Leaflet + OpenStreetMap
 - 📈 Analyze activity trends with historical statistics
 - ⚡  Fast, mobile-friendly UI with React + Tailwind

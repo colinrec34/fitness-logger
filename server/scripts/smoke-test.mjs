@@ -82,6 +82,38 @@ async function main() {
   const logs = await res.json();
   assert(Array.isArray(logs) && logs.length > 0, "created log appears in the logs list");
 
+  res = await fetch(`${BASE}/api/schedule`, { headers: auth });
+  assert(res.status === 200, "GET /api/schedule returns 200");
+  const initial = await res.json();
+  assert(initial.schedule === null, "a new user has no schedule yet");
+  assert(
+    initial.workout_activities.some((a) => a.slug === "smoke-golf"),
+    "the created activity is schedulable"
+  );
+
+  res = await fetch(`${BASE}/api/schedule`, {
+    method: "PUT",
+    headers: auth,
+    body: JSON.stringify({ timezone: "UTC", days: { 1: ["no-such-activity"] } }),
+  });
+  assert(res.status === 400, "PUT /api/schedule rejects an unknown activity slug");
+
+  const everyDay = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [d, ["smoke-golf"]]));
+  res = await fetch(`${BASE}/api/schedule`, {
+    method: "PUT",
+    headers: auth,
+    body: JSON.stringify({ timezone: "UTC", days: everyDay }),
+  });
+  assert(res.status === 200, "PUT /api/schedule saves a plan");
+
+  res = await fetch(`${BASE}/api/schedule/adherence`, { headers: auth });
+  assert(res.status === 200, "GET /api/schedule/adherence returns 200");
+  const adherence = await res.json();
+  const todayRow = adherence.days.find((d) => d.date === adherence.today);
+  assert(adherence.days.length === 7, "adherence defaults to a 7-day week");
+  assert(todayRow?.status === "met", "today's log counts toward today's plan");
+  assert(adherence.currentStreak === 1, "streak is 1 after today's workout");
+
   if (failures > 0) {
     console.error(`\n${failures} smoke test check(s) failed`);
     process.exit(1);

@@ -47,6 +47,10 @@ jobs:
         working-directory: server
         run: npm ci
 
+      - name: Schedule logic tests
+        working-directory: server
+        run: node scripts/schedule-test.mjs
+
       - name: Push Prisma schema
         working-directory: server
         env:

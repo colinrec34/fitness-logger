@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../api/supabaseClient";
 import { useAuth } from "../context/AuthContext";
 import type { Activity } from "../context/AuthContext";
+import WeeklyScheduleEditor from "../components/WeeklyScheduleEditor";
 
 function sortByPlacement(activities: Activity[]): Activity[] {
   return [...activities].sort((a, b) => {
@@ -105,6 +106,14 @@ export default function Settings() {
         </button>
         {status && <span className="text-sm text-gray-300">{status}</span>}
       </div>
+
+      <h2 className="text-xl font-bold mt-12 mb-2 text-white">🗓️ Weekly Schedule</h2>
+      <p className="text-gray-400 mb-6">
+        Plan which days you work out. Anything you log counts automatically, and
+        weight logs never count. Changes apply from today onward, so past days
+        are still judged against the plan you had then.
+      </p>
+      <WeeklyScheduleEditor />
     </div>
   );
 }

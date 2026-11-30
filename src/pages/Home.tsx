@@ -13,6 +13,7 @@ import VolleyballProgress from "./activities/volleyball/VolleyballHomeCard";
 import TennisProgress from "./activities/tennis/TennisHomeCard";
 
 import CardGrid from "../components/CardGrid";
+import ThisWeekCard from "../components/ThisWeekCard";
 
 const cardComponents: Record<string, React.FC> = {
   weight: WeightProgress,
@@ -47,6 +48,13 @@ export default function Home() {
 
   return (
     <div className="px-4 sm:px-6 lg:px-8 max-w-screen-xl mx-auto">
+      <section className="mb-12">
+        <h2 className="text-xl sm:text-2xl font-semibold mb-4 text-white">
+          🗓️ This Week
+        </h2>
+        <ThisWeekCard />
+      </section>
+
       <section className="mb-12">
         <h2 className="text-xl sm:text-2xl font-semibold mb-4 text-white">
           📈 Your Progress

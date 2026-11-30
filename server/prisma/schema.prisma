@@ -17,6 +17,7 @@ model User {
   activities Activity[]
   logs       Log[]
   locations  Location[]
+  schedules  Schedule[]
 
   @@map("users")
 }
@@ -74,4 +75,22 @@ model Log {
   @@unique([activity_id, datetime])
   @@unique([user_id, activity_id, datetime])
   @@map("logs")
+}
+
+// Weekly workout plan. Each edit saves a new version effective from that day,
+// so past days are always judged against the plan that was in force then.
+// `days` maps ISO weekday ("1" = Monday ... "7" = Sunday) to "rest", "any",
+// or an array of activity slugs; a missing weekday means rest.
+model Schedule {
+  id             String   @id @default(uuid()) @db.Uuid
+  user_id        String   @db.Uuid
+  effective_from DateTime @db.Date
+  timezone       String // IANA zone used to decide which day a log falls on
+  days           Json
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  user           User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, effective_from])
+  @@map("schedules")
 }

@@ -12,6 +12,7 @@ npm run preview   # preview production build
 ```
 
 `server/` has one script beyond the usual `dev`/`start`/`db:push`:
+`npm run test:schedule` — unit checks for the schedule/streak logic (no DB).
 `npm run test:smoke` — a dependency-free Node script
 (`server/scripts/smoke-test.mjs`) that walks the real signup → auth →
 activity → location → log path against a running server + real Postgres.
@@ -62,6 +63,8 @@ This means adding a new activity requires: a row in the `activities` table, a co
 - `logs` — all activity entries: `user_id`, `activity_id`, `datetime`, `data` (JSONB), `location_id?`
 - `locations` — named geo points: `user_id`, `activity_id`, `name`, `lat`, `lon`
 
+- `schedules` — versioned weekly workout plan: `effective_from` (date), `timezone` (IANA), `days` (JSON, ISO weekday `"1"`–`"7"` → `"rest"` | `"any"` | `[slugs]`). One row per edit day; see "Weekly schedule" below.
+
 All writes use `upsert` with `onConflict: "activity_id,datetime"` so re-submitting the same date overwrites rather than duplicates.
 
 ### Two activity patterns
@@ -78,6 +81,16 @@ All writes use `upsert` with `onConflict: "activity_id,datetime"` so re-submitti
 - `TimeRangeFilter` / `filterLogsByRange` (`src/components/TimeRangeFilter.tsx`) — range buttons (1d/5d/1m/6m/YTD/1y/5y/Max) + filter function; used across all activity pages
 - `groupLogsByLocation` / `FitBoundsPoints` (`src/lib/locationUtils.tsx`) — groups logs by their `location_id` for map marker tooltips; `FitBoundsPoints` auto-fits a Leaflet map to a set of points
 - `currentDatetimeLocal` (`src/lib/datetimeLocal.ts`) — returns current datetime formatted for `<input type="datetime-local">`
+
+### Weekly schedule
+
+`server/src/routes/schedule.js` (`/api/schedule`) + pure logic in `server/src/lib/schedule.js` (unit-tested by `server/scripts/schedule-test.mjs`, `npm run test:schedule`, run in CI).
+
+- `GET /api/schedule` — current plan (or `null`) + schedulable `workout_activities`. `PUT /api/schedule {timezone, days}` — saves a version effective today (in that zone), replacing a same-day version.
+- `GET /api/schedule/adherence?from&to` — per-day `{planned, done, status}` + `currentStreak`/`bestStreak`; defaults to the current Mon–Sun week, max 400 days. Statuses: `met`, `swapped` (did a different workout than planned), `bonus` (workout on a rest day), `rest`, `pending` (today, not yet), `missed`, `upcoming`, `unscheduled` (before the first plan). `met`/`swapped`/`bonus` extend the streak, `rest`/`pending` hold it, `missed` resets it.
+- Completion is derived from existing `logs` — nothing extra is logged. Logs are bucketed into local days using the **latest** plan's timezone. Past days are scored against the version in force that day.
+- `weight` never counts as a workout (the scale logs daily); override per activity with `settings.counts_as_workout` (true/false).
+- UI: `WeeklyScheduleEditor` on `/settings`, `ThisWeekCard` at the top of Home; client in `src/api/schedule.ts`.
 
 ### ESF-551 scale webhook
 
