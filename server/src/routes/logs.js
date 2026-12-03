@@ -25,6 +25,29 @@ router.get('/', async (req, res, next) => {
   }
 })
 
+// GET /api/logs/latest: the caller's most recent log time per activity, as
+// [{ slug, datetime }] newest first. Home uses it to order the outdoor cards.
+router.get('/latest', async (req, res, next) => {
+  try {
+    const [groups, activities] = await Promise.all([
+      prisma.log.groupBy({
+        by: ['activity_id'],
+        where: { user_id: req.userId },
+        _max: { datetime: true },
+      }),
+      prisma.activity.findMany({ where: { user_id: req.userId }, select: { id: true, slug: true } }),
+    ])
+    const slugById = new Map(activities.map((a) => [a.id, a.slug]))
+    const latest = groups
+      .map((g) => ({ slug: slugById.get(g.activity_id), datetime: g._max.datetime }))
+      .filter((r) => r.slug && r.datetime)
+      .sort((a, b) => b.datetime - a.datetime)
+    res.json(latest)
+  } catch (err) {
+    next(err)
+  }
+})
+
 // Upsert a log (matches the client's upsert on the (activity_id, datetime) key).
 router.post('/', async (req, res, next) => {
   try {

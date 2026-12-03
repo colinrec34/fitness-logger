@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
+import { apiFetch } from "../api/supabaseClient";
 
 import WeightProgress from "./activities/weight/WeightHomeCard";
 import LiftProgress from "./activities/lifting/LiftingHomeCard";
@@ -33,6 +35,20 @@ const progressSlugs = new Set(["weight", "lifting"]);
 
 export default function Home() {
   const { activities } = useAuth();
+  // slug -> most recent log time (ms). null while loading; {} if the request
+  // failed, which leaves the outdoor cards in their Settings order.
+  const [latest, setLatest] = useState<Record<string, number> | null>(null);
+
+  useEffect(() => {
+    apiFetch("/logs/latest")
+      .then((rows: { slug: string; datetime: string }[]) =>
+        setLatest(Object.fromEntries(rows.map((r) => [r.slug, Date.parse(r.datetime)])))
+      )
+      .catch((err) => {
+        console.error("Error fetching latest logs:", err);
+        setLatest({});
+      });
+  }, []);
 
   const sorted = activities
     .filter((a) => a.is_active && cardComponents[a.slug])
@@ -44,7 +60,11 @@ export default function Home() {
     });
 
   const progress = sorted.filter((a) => progressSlugs.has(a.slug));
-  const outdoor = sorted.filter((a) => !progressSlugs.has(a.slug));
+  // Outdoor cards: most recently logged first. Never-logged activities go last,
+  // keeping their Settings order (Array.sort is stable).
+  const outdoor = sorted
+    .filter((a) => !progressSlugs.has(a.slug))
+    .sort((a, b) => (latest?.[b.slug] ?? -Infinity) - (latest?.[a.slug] ?? -Infinity));
 
   return (
     <div className="px-4 sm:px-6 lg:px-8 max-w-screen-xl mx-auto">
@@ -75,7 +95,9 @@ export default function Home() {
         <h2 className="text-xl sm:text-2xl font-semibold mb-4 text-white">
           🌲 Latest Outdoor Activity
         </h2>
-        {outdoor.length > 0 ? (
+        {latest === null ? (
+          <p className="text-gray-400">Loading…</p>
+        ) : outdoor.length > 0 ? (
           <CardGrid cols="grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {outdoor.map((a) => {
               const Card = cardComponents[a.slug];

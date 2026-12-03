@@ -69,7 +69,8 @@ export default function Settings() {
       <h1 className="text-2xl font-bold mb-2 text-white">⚙️ Settings</h1>
       <p className="text-gray-400 mb-6">
         Reorder your activities — this sets the order of the navbar links and
-        the dashboard cards.
+        the progress cards. Outdoor cards on the dashboard always show the most
+        recently logged activity first.
       </p>
 
       <div className="bg-slate-800 rounded-xl shadow-md divide-y divide-slate-700">

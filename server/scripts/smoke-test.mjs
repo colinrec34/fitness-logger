@@ -82,6 +82,14 @@ async function main() {
   const logs = await res.json();
   assert(Array.isArray(logs) && logs.length > 0, "created log appears in the logs list");
 
+  res = await fetch(`${BASE}/api/logs/latest`, { headers: auth });
+  assert(res.status === 200, "GET /api/logs/latest returns 200");
+  const latest = await res.json();
+  assert(
+    latest.length === 1 && latest[0].slug === "smoke-golf" && new Date(latest[0].datetime).toISOString() === datetime,
+    "latest log time per activity is reported by slug"
+  );
+
   res = await fetch(`${BASE}/api/schedule`, { headers: auth });
   assert(res.status === 200, "GET /api/schedule returns 200");
   const initial = await res.json();
