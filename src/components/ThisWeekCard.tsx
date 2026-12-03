@@ -38,7 +38,7 @@ export default function ThisWeekCard() {
       <div className="bg-slate-800 rounded-lg p-6 shadow-lg text-white">
         <h2 className="text-xl font-bold mb-1">No workout schedule yet</h2>
         <p className="text-gray-400 mb-4">Plan your week and the dashboard will track whether you hit it.</p>
-        <Link to="/settings" className="bg-blue-500 px-4 py-2 rounded text-white hover:bg-blue-400 inline-block">
+        <Link to="/settings#schedule" className="bg-blue-500 px-4 py-2 rounded text-white hover:bg-blue-400 inline-block">
           Set up schedule
         </Link>
       </div>
@@ -86,7 +86,7 @@ export default function ThisWeekCard() {
       </div>
 
       <div className="mt-3 text-right">
-        <Link to="/settings" className="text-xs text-gray-400 hover:text-white">
+        <Link to="/settings#schedule" className="text-xs text-gray-400 hover:text-white">
           Edit schedule →
         </Link>
       </div>

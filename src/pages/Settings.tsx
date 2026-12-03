@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { apiFetch } from "../api/supabaseClient";
 import { useAuth } from "../context/AuthContext";
 import type { Activity } from "../context/AuthContext";
@@ -18,6 +19,16 @@ export default function Settings() {
   const [order, setOrder] = useState<Activity[]>([]);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+
+  // Links like /settings#schedule (from the Home "This Week" card) jump to
+  // the schedule section. The router doesn't scroll to hashes on its own, and
+  // the page is too short to scroll until the editor has loaded, so this runs
+  // from the editor's onLoaded callback.
+  const { hash } = useLocation();
+  function scrollToHash() {
+    if (!hash) return;
+    document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   useEffect(() => {
     setOrder(sortByPlacement(activities));
@@ -107,13 +118,13 @@ export default function Settings() {
         {status && <span className="text-sm text-gray-300">{status}</span>}
       </div>
 
-      <h2 className="text-xl font-bold mt-12 mb-2 text-white">🗓️ Weekly Schedule</h2>
+      <h2 id="schedule" className="text-xl font-bold mt-12 mb-2 text-white scroll-mt-24">🗓️ Weekly Schedule</h2>
       <p className="text-gray-400 mb-6">
         Plan which days you work out. Anything you log counts automatically, and
         weight logs never count. Changes apply from today onward, so past days
         are still judged against the plan you had then.
       </p>
-      <WeeklyScheduleEditor />
+      <WeeklyScheduleEditor onLoaded={scrollToHash} />
     </div>
   );
 }

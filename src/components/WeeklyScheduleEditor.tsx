@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   WEEKDAYS,
   browserTimezone,
@@ -18,7 +18,13 @@ const chip = (selected: boolean) =>
       : "bg-slate-700 border-slate-600 text-gray-300 hover:bg-slate-600"
   }`;
 
-export default function WeeklyScheduleEditor() {
+// onLoaded fires once, after the loaded editor has rendered (Settings uses it
+// to scroll to #schedule once the page is tall enough to scroll).
+export default function WeeklyScheduleEditor({ onLoaded }: { onLoaded?: () => void }) {
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
+  const firedRef = useRef(false);
+
   const [activities, setActivities] = useState<WorkoutActivity[]>([]);
   const [plan, setPlan] = useState<WeekPlan>(DEFAULT_PLAN);
   const [timezone, setTimezone] = useState(browserTimezone());
@@ -40,6 +46,12 @@ export default function WeeklyScheduleEditor() {
       .catch((err) => setStatus(err instanceof Error ? err.message : "Failed to load schedule."))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (loading || firedRef.current) return;
+    firedRef.current = true;
+    onLoadedRef.current?.();
+  }, [loading]);
 
   const zones = useMemo(() => timezoneOptions(timezone), [timezone]);
   const dirty = saved !== JSON.stringify([timezone, plan]);
