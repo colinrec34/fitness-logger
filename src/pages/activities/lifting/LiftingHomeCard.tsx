@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Card from "../../../components/Card";
 import { format, formatDistanceToNow } from "date-fns";
-import { supabase } from "../../../api/supabaseClient";
+import { useLogs } from "../../../api/hooks";
 import { useActivityId } from "../../../context/AuthContext";
 
-import type { LogRow } from "./types";
+import type { LiftingLogData } from "./types";
 
 function estimateSessionsToGoal(
   current: number,
@@ -16,10 +16,8 @@ function estimateSessionsToGoal(
 }
 
 export default function LiftProgress() {
-  const [userId, setUserId] = useState<string | null>(null);
   const activityId = useActivityId("lifting");
-  const [logs, setLogs] = useState<LogRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: logs = [], isPending: loading } = useLogs<LiftingLogData>(activityId);
 
   // Default values for goals
   const [goal, setGoal] = useState({
@@ -30,44 +28,6 @@ export default function LiftProgress() {
     overhead: 185,
     clean: 185,
   });
-
-  // Getting the userId
-  useEffect(() => {
-    const getUser = async () => {
-      const { data, error } = await supabase.auth.getUser();
-      if (error) {
-        console.error("Failed to get user:", error.message);
-        return;
-      }
-      setUserId(data?.user?.id || null);
-    };
-
-    getUser();
-  }, []);
-
-  // Fetching all logs
-  useEffect(() => {
-    async function fetchAllLogs() {
-      if (!userId || !activityId) return;
-
-      setLoading(true);
-      const { data, error } = await supabase
-        .from("logs")
-        .select("*")
-        .eq("user_id", userId)
-        .eq("activity_id", activityId)
-        .order("datetime", { ascending: true });
-
-      if (error) {
-        console.error("Error fetching logs:", error);
-        setLogs([]);
-      } else if (data) {
-        setLogs(data);
-      }
-      setLoading(false);
-    }
-    fetchAllLogs();
-  }, [userId, activityId]);
 
   // Loading state
   if (loading) {

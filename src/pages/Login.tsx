@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "../api/supabaseClient";
+import { auth } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { Eye, EyeOff } from "lucide-react";
 
@@ -24,22 +24,9 @@ export default function AuthPage() {
     setError(null);
     setLoading(true);
     try {
-      if (isSignUp) {
-        const { error } = await supabase.auth.signUp({ email, password });
-        if (error) throw error;
-        navigate("/");
-      } else {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (error) throw error;
-        if (!data.user) {
-          setError("Login failed");
-          return;
-        }
-        navigate("/");
-      }
+      if (isSignUp) await auth.signUp(email, password);
+      else await auth.signIn(email, password);
+      navigate("/");
     } catch (err: unknown) {
       if (err instanceof Error) {
         setError(err.message);

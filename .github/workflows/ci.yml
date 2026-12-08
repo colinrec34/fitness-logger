@@ -43,6 +43,9 @@ jobs:
       - name: Lint frontend
         run: npm run lint
 
+      - name: Frontend tests
+        run: npm test
+
       - name: Install backend dependencies
         working-directory: server
         run: npm ci
@@ -51,11 +54,17 @@ jobs:
         working-directory: server
         run: node scripts/schedule-test.mjs
 
-      - name: Push Prisma schema
+      - name: Apply Prisma migrations
         working-directory: server
         env:
           DATABASE_URL: postgresql://fitness:password@localhost:5432/fitness
-        run: npx prisma db push
+        run: npx prisma migrate deploy
+
+      - name: Migrations match the schema
+        working-directory: server
+        env:
+          DATABASE_URL: postgresql://fitness:password@localhost:5432/fitness
+        run: npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code
 
       - name: Backend smoke tests
         working-directory: server

@@ -8,20 +8,30 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 npm run dev       # start dev server
 npm run build     # tsc + vite build
 npm run lint      # eslint
+npm test          # vitest (jsdom): pure helpers, useLogEditor, page render tests
 npm run preview   # preview production build
 ```
 
-`server/` has one script beyond the usual `dev`/`start`/`db:push`:
+Frontend tests live next to the code as `*.test.ts(x)`. `src/pages/activities/pages.test.tsx`
+renders the real pages and cards against an in-memory API (`src/test/fakeApi.ts`) with only
+Leaflet and the auth context stubbed; there is no browser test.
+
+`server/` has `dev`/`start`, `db:migrate` (create a migration in dev) and `db:deploy`, plus:
 `npm run test:schedule` — unit checks for the schedule/streak logic (no DB).
 `npm run test:smoke` — a dependency-free Node script
 (`server/scripts/smoke-test.mjs`) that walks the real signup → auth →
 activity → location → log path against a running server + real Postgres.
-No other tests exist.
+
+Schema changes are Prisma migrations (`server/prisma/migrations`, baseline `0_init`); after
+editing `schema.prisma` run `npm run db:migrate` to generate one. The container entrypoint
+(`server/scripts/start.sh`) runs `prisma migrate deploy`; a database that predates migrations
+(built by `db push`) is baselined automatically by marking `0_init` applied.
 
 ### CI
 
-`.github/workflows/ci.yml` runs on every push and PR: frontend build + lint,
-then `prisma db push` and the backend smoke tests above against a Postgres
+`.github/workflows/ci.yml` runs on every push and PR: frontend build, lint and
+tests, then `prisma migrate deploy`, a check that the migrations match
+`schema.prisma`, and the backend smoke tests above against a Postgres
 service container. This is a safety-net status check on GitHub, not a
 deploy gate — `origin`'s second push URL triggers the home server's deploy
 hook the instant `main` is pushed, independent of whether CI has finished.
@@ -44,19 +54,19 @@ itself; there's nothing to renew manually and no nginx involvement. Requires
 
 ## Architecture
 
-**React 19 + TypeScript SPA** with a self-hosted **Express + Prisma + PostgreSQL** backend (JWT auth), served as one Docker container (Express serves the built SPA + `/api`). The frontend talks to the API through a thin shim in `src/api/supabaseClient.ts` that preserves the old `supabase.from(...)`/`supabase.auth.*` call sites, so the activity pages are unchanged. All endpoints are scoped to the JWT user (replacing the former Supabase RLS). No server-side rendering.
+**React 19 + TypeScript SPA** with a self-hosted **Express + Prisma + PostgreSQL** backend (JWT auth), served as one Docker container (Express serves the built SPA + `/api`). The frontend talks to the API through a typed client, `src/api/client.ts` (`listLogs`, `saveLog`, `updateLog`, `deleteLog`, locations, activities, `auth`), and reads through TanStack Query hooks in `src/api/hooks.ts` (`useLogs`, `useLatestLog`, `useLocations`, ...). After any log write call `useInvalidateLogs()`; every log query key starts with `"logs"`, so pages, dashboard cards, card ordering and the schedule card all refresh. The query cache is cleared when the signed-in user changes. All endpoints are scoped to the JWT user. No server-side rendering.
 
 ### Auth and activity registration
 
 `AuthContext` (`src/context/AuthContext.tsx`) is the single source of truth for the authenticated user and their activity list. On login it fetches the `activities` table, which drives two things simultaneously:
 
 1. **Navbar** — `Navbar.tsx` sorts and renders links from `activities` ordered by `placement_row`/`placement_col`
-2. **Routes** — `App.tsx` dynamically registers a `<Route>` per active activity slug, mapping each slug to its component via the `activityComponents` record
-3. **Home cards** — `Home.tsx` renders dashboard cards from the same sorted list via its `cardComponents` record. Progress cards (weight, lifting) keep placement order; the "Latest Outdoor Activity" cards are re-sorted newest-first by `GET /api/logs/latest` (most recent log time per activity slug), with never-logged activities last in placement order.
+2. **Routes** — `App.tsx` dynamically registers a `<Route>` per active activity slug, mapping each slug to its component via `activityPages` in `src/pages/activities/registry.tsx`
+3. **Home cards** — `Home.tsx` renders dashboard cards from the same sorted list via `activityCards` in the same registry. Progress cards (weight, lifting) keep placement order; the "Latest Outdoor Activity" cards are re-sorted newest-first by `GET /api/logs/latest` (most recent log time per activity slug), with never-logged activities last in placement order.
 
 The `/settings` page (`src/pages/Settings.tsx`) reorders activities in the UI: it calls `PUT /api/activities/order` with the full slug list, which renumbers placements to `row=index, col=0` in a transaction (shifting rows first to dodge the `(user_id, placement_row, placement_col)` unique constraint), then refreshes `AuthContext` so navbar and cards update immediately.
 
-This means adding a new activity requires: a row in the `activities` table (per user) and a component registered in `activityComponents` + `cardComponents`. Components never hardcode an activity id: each user has their own rows, so pages and cards resolve theirs with `useActivityId(slug)` from `AuthContext`. `AuthContext` waits for the activity list before clearing `loading` (routes depend on it) and exposes `activitiesError` if it can't be loaded.
+This means adding a new activity requires: a row in the `activities` table (per user) and an entry in the registry. For a "session at a location" activity that is just a config object in `src/pages/activities/session/config.ts` (fields, history summary, stats, card rows); no new component. Components never hardcode an activity id: each user has their own rows, so pages and cards resolve theirs with `useActivityId(slug)` from `AuthContext`. `AuthContext` waits for the activity list before clearing `loading` (routes depend on it) and exposes `activitiesError` if it can't be loaded.
 
 ### Database tables
 
@@ -66,17 +76,21 @@ This means adding a new activity requires: a row in the `activities` table (per 
 
 - `schedules` — versioned weekly workout plan: `effective_from` (date), `timezone` (IANA), `days` (JSON, ISO weekday `"1"`–`"7"` → `"rest"` | `"any"` | `[slugs]`). One row per edit day; see "Weekly schedule" below.
 
-`POST /api/logs` upserts on `(activity_id, datetime)` (the exact instant). Editing goes through `PATCH /api/logs/:id` and `DELETE /api/logs/:id` instead: manual-entry pages use `useLogEditor` (`src/lib/useLogEditor.ts`), which loads the existing log when a day that has one is picked (adopting its time), so saving updates that log by id rather than writing a second one a few minutes apart. `EditingBanner` / `LogRowActions` (`src/components/LogEditControls.tsx`) are the shared edit/delete UI.
+`GET /api/logs?activity_id=` also takes `from`, `to` (ISO, inclusive), `order=asc|desc` and `limit`, so callers fetch only what they show (a dashboard card asks for `order=desc&limit=1`). `POST /api/logs` upserts on `(activity_id, datetime)` (the exact instant). Editing goes through `PATCH /api/logs/:id` and `DELETE /api/logs/:id` instead: manual-entry pages use `useLogEditor` (`src/lib/useLogEditor.ts`), which loads the existing log when a day that has one is picked (adopting its time), so saving updates that log by id rather than writing a second one a few minutes apart. `EditingBanner` / `LogRowActions` (`src/components/LogEditControls.tsx`) are the shared edit/delete UI.
 
 `PATCH /api/activities/:id` merges `settings` into the existing object (send a key as `null` to drop it) rather than replacing it.
 
-### Two activity patterns
+### Activity page patterns
 
-**Read-only route pages** (running, hiking): display run/hike logs from the DB with polyline-encoded routes rendered via react-leaflet + `@mapbox/polyline`. (These previously auto-synced from Strava via a Supabase edge function; the Strava sync was removed when the API was blocked. New runs/hikes now arrive via the Health Auto Export ingest — see below.)
+**Route pages** (running, hiking): `route/RouteActivityPage.tsx` + `RouteHomeCard.tsx`, parameterised by `routeConfigs` in `route/types.ts`. Read-only: logs arrive via the Health Auto Export ingest (see below) with polyline-encoded routes, rendered with react-leaflet + `@mapbox/polyline`. Each run's map is wrapped in `LazyMount` so it is only created when scrolled near the viewport.
 
-**Manual-entry with locations** (surfing, skiing, golfing, snorkeling, basketball, volleyball, tennis): Two-column layout — left is a form + session history, right is `StatisticsSection` + a Leaflet map with markers per saved location. Changing the date picker pre-populates the form from any existing log for that day. Locations are stored in the `locations` table and selected via dropdown (the form holds the location id); new ones can be added inline via place search. Golf additionally stores holes/pars per course in `locations.data` and has a manual per-hole scorecard.
+**Session pages** (surfing, skiing, snorkeling, basketball, volleyball, tennis, golfing): one component, `session/SessionActivityPage.tsx`, plus `SessionHomeCard.tsx`, both driven by a `SessionConfig`. Two-column layout: form + session history on the left, `StatisticsSection` + a Leaflet map of saved locations on the right. Form state comes from `useSessionForm(config)`; `SessionPage` is the plain wrapper. Locations are stored in the `locations` table (the form holds the location id) and can be added inline via place search.
 
-**Manual-entry without locations** (weight, lifting): Weight is a simple time-series chart. Lifting is the most complex page — tracks six lifts (squat, bench, deadlift, pullups, overhead press, power clean) each with warmup and working sets (reps × weight × sets), renders per-lift line charts using recharts.
+**Golf** (`golfing/Golfing.tsx`) is the session page plus a `SessionExtension`: courses store holes/pars in `locations.data`, and a round can be scored per hole (`golfing/scorecard.ts`), with the total score mirroring the scorecard. Use the same extension points (`renderField`, `locationPanel`, `newLocationExtra`, `buildData`, `onLoad`/`onReset`) for any other activity that needs more than fields.
+
+**Weight and lifting** have their own pages. Weight is a simple time-series chart. Lifting is the most complex page: six lifts (squat, bench, deadlift, pullups, overhead press, power clean) each with warmup and working sets (reps × weight × sets), with per-lift line charts using recharts and an optional location.
+
+Feedback to the user goes through `toast.success` / `toast.error` (`src/lib/toast.ts`, rendered by `<Toaster />` in `App.tsx`), not `alert()`. Deletes still use `window.confirm`.
 
 ### Shared utilities
 
@@ -84,6 +98,8 @@ This means adding a new activity requires: a row in the `activities` table (per 
 - `TimeRangeFilter` / `filterLogsByRange` (`src/components/TimeRangeFilter.tsx`) — range buttons (1d/5d/1m/6m/YTD/1y/5y/Max) + filter function; used across all activity pages
 - `groupLogsByLocation` / `FitBoundsPoints` (`src/lib/locationUtils.tsx`) — groups logs by their `location_id` for map marker tooltips; `FitBoundsPoints` auto-fits a Leaflet map to a set of points
 - `currentDatetimeLocal` / `toDatetimeLocal` (`src/lib/datetimeLocal.ts`) — format now / any instant for `<input type="datetime-local">`
+- `formatDuration` / `formatPace` / `metersToMiles` (`src/lib/format.ts`)
+- `LazyMount` (`src/components/LazyMount.tsx`) — mounts children once scrolled near the viewport
 - `metersToFeet` (`src/lib/units.ts`) — run/hike `total_elevation_gain` is stored in metres (as the ingest writes it) and converted at display
 
 ### Weekly schedule

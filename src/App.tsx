@@ -13,31 +13,8 @@ import Home from "./pages/Home";
 import Settings from "./pages/Settings";
 import NotFound from "./pages/NotFound";
 
-import Weight from "./pages/activities/weight/Weight";
-import Lifting from "./pages/activities/lifting/Lifting";
-import Hiking from "./pages/activities/hiking/Hiking";
-import Surfing from "./pages/activities/surfing/Surfing.tsx";
-import Running from "./pages/activities/running/Running";
-import Snorkeling from "./pages/activities/snorkeling/Snorkeling";
-import Skiing from "./pages/activities/skiing/Skiing";
-import Golfing from "./pages/activities/golfing/Golfing"
-import Basketball from "./pages/activities/basketball/Basketball";
-import Volleyball from "./pages/activities/volleyball/Volleyball";
-import Tennis from "./pages/activities/tennis/Tennis";
-
-const activityComponents: Record<string, React.FC> = {
-  weight: Weight,
-  lifting: Lifting,
-  running: Running,
-  golfing: Golfing,
-  hiking: Hiking,
-  surfing: Surfing,
-  skiing: Skiing,
-  snorkeling: Snorkeling,
-  basketball: Basketball,
-  volleyball: Volleyball,
-  tennis: Tennis,
-};
+import Toaster from "./components/Toaster";
+import { activityPages } from "./pages/activities/registry";
 
 export default function App() {
   const { user, activities, activitiesError, refreshActivities, loading } = useAuth();
@@ -64,6 +41,7 @@ export default function App() {
   return (
     <div className="relative min-h-screen bg-[#0f172a] text-white overflow-hidden">
       <ParticlesBackground />
+      <Toaster />
       <Router>
         <ErrorBoundary>
           <div className="relative z-10 flex flex-col min-h-screen">
@@ -88,7 +66,7 @@ export default function App() {
                   }
                 />
                 {activities.map((activity) => {
-                  const Component = activityComponents[activity.slug];
+                  const Component = activityPages[activity.slug];
                   if (!Component) return null;
                   return (
                     <Route

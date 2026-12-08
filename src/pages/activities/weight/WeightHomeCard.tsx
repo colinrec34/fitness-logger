@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   LineChart,
@@ -14,54 +14,14 @@ import TimeRangeFilter, {
   type TimeRange,
 } from "../../../components/TimeRangeFilter";
 
-import { supabase } from "../../../api/supabaseClient";
+import { useLogs } from "../../../api/hooks";
 import { useActivityId } from "../../../context/AuthContext";
-import type { LogRow } from "./types";
+import type { WeightLogData } from "./types";
 
-// refreshKey: bump it to make the card refetch (the Weight page does after a save).
-export default function WeightProgress({ refreshKey = 0 }: { refreshKey?: number }) {
+export default function WeightProgress() {
   const activityId = useActivityId("weight");
-  const [userId, setUserId] = useState<string | null>(null);
-  const [logs, setLogs] = useState<LogRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: logs = [], isPending: loading } = useLogs<WeightLogData>(activityId);
   const [range, setRange] = useState<TimeRange>("Max");
-
-  // Getting the userId
-  useEffect(() => {
-    const getUser = async () => {
-      const { data, error } = await supabase.auth.getUser();
-      if (error) {
-        console.error("Failed to get user:", error.message);
-        return;
-      }
-      setUserId(data?.user?.id || null);
-    };
-
-    getUser();
-  }, []);
-
-  //Getting log data
-  useEffect(() => {
-    async function fetchAllLogs() {
-      if (!userId) return;
-      setLoading(true);
-      const { data, error } = await supabase
-        .from("logs")
-        .select("*")
-        .eq("user_id", userId)
-        .eq("activity_id", activityId)
-        .order("datetime", { ascending: true });
-
-      if (error) {
-        console.error("Error fetching logs:", error);
-        setLogs([]);
-      } else if (data) {
-        setLogs(data);
-      }
-      setLoading(false);
-    }
-    fetchAllLogs();
-  }, [userId, activityId, refreshKey]);
 
   // Loading State
   if (loading) {

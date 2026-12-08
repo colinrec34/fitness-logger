@@ -1,54 +1,18 @@
-import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
-import { apiFetch } from "../api/supabaseClient";
-
-import WeightProgress from "./activities/weight/WeightHomeCard";
-import LiftProgress from "./activities/lifting/LiftingHomeCard";
-import HikeProgress from "./activities/hiking/HikingHomeCard";
-import RunProgress from "./activities/running/RunningHomeCard";
-import SurfProgress from "./activities/surfing/SurfingHomeCard";
-import SnorkelingProgress from "./activities/snorkeling/SnorkelingHomeCard";
-import SkiingProgress from "./activities/skiing/SkiingHomeCard";
-import GolfingProgress from "./activities/golfing/GolfingHomeCard";
-import BasketballProgress from "./activities/basketball/BasketballHomeCard";
-import VolleyballProgress from "./activities/volleyball/VolleyballHomeCard";
-import TennisProgress from "./activities/tennis/TennisHomeCard";
+import { useLatestLogTimes } from "../api/hooks";
+import { activityCards as cardComponents, progressSlugs } from "./activities/registry";
 
 import CardGrid from "../components/CardGrid";
 import ThisWeekCard from "../components/ThisWeekCard";
-
-const cardComponents: Record<string, React.FC> = {
-  weight: WeightProgress,
-  lifting: LiftProgress,
-  running: RunProgress,
-  golfing: GolfingProgress,
-  hiking: HikeProgress,
-  surfing: SurfProgress,
-  skiing: SkiingProgress,
-  snorkeling: SnorkelingProgress,
-  basketball: BasketballProgress,
-  volleyball: VolleyballProgress,
-  tennis: TennisProgress,
-};
-
-const progressSlugs = new Set(["weight", "lifting"]);
 
 export default function Home() {
   const { activities } = useAuth();
   // slug -> most recent log time (ms). null while loading; {} if the request
   // failed, which leaves the outdoor cards in their Settings order.
-  const [latest, setLatest] = useState<Record<string, number> | null>(null);
-
-  useEffect(() => {
-    apiFetch("/logs/latest")
-      .then((rows: { slug: string; datetime: string }[]) =>
-        setLatest(Object.fromEntries(rows.map((r) => [r.slug, Date.parse(r.datetime)])))
-      )
-      .catch((err) => {
-        console.error("Error fetching latest logs:", err);
-        setLatest({});
-      });
-  }, []);
+  const latestQuery = useLatestLogTimes();
+  const latest: Record<string, number> | null = latestQuery.isPending
+    ? null
+    : Object.fromEntries((latestQuery.data ?? []).map((r) => [r.slug, Date.parse(r.datetime)]));
 
   const sorted = activities
     .filter((a) => a.is_active && cardComponents[a.slug])

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { apiFetch, supabase } from "../api/supabaseClient";
+import { deleteLog, listLogs, saveLog, updateLog } from "../api/client";
 import { toDatetimeLocal } from "./datetimeLocal";
 
 interface BaseLog {
@@ -18,8 +18,10 @@ interface Options<L> {
   activityId: string;
   datetime: string;
   setDatetime: (value: string) => void;
-  // Fill the form from an existing log / clear it for a new one.
+  // Fill the form from an existing log.
   onLoad: (log: L) => void;
+  // Clear a form that was showing an existing log (not called for a form the
+  // user has only typed into).
   onReset: () => void;
 }
 
@@ -32,7 +34,12 @@ interface Options<L> {
  * `startEdit` loads a specific log from the history list.
  */
 export function useLogEditor<L extends BaseLog>({ activityId, datetime, setDatetime, onLoad, onReset }: Options<L>) {
-  const [editing, setEditing] = useState<L | null>(null);
+  const [editing, setEditingState] = useState<L | null>(null);
+  const editingRef = useRef<L | null>(null);
+  function setEditing(log: L | null) {
+    editingRef.current = log;
+    setEditingState(log);
+  }
   // Day ("YYYY-MM-DD") whose automatic lookup is suppressed, because the user
   // picked a specific log on it or asked for a new entry.
   const skipDayRef = useRef<string | null>(null);
@@ -51,33 +58,26 @@ export function useLogEditor<L extends BaseLog>({ activityId, datetime, setDatet
     if (isNaN(start.getTime())) return;
 
     let cancelled = false;
-    supabase
-      .from("logs")
-      .select("*")
-      .eq("activity_id", activityId)
-      .gte("datetime", start.toISOString())
-      .lte("datetime", end.toISOString())
-      .order("datetime", { ascending: true })
-      .limit(1)
-      .maybeSingle()
-      .then(({ data, error }) => {
+    listLogs({ activityId, from: start, to: end, order: "asc", limit: 1 })
+      .then(([found]) => {
         if (cancelled) return;
-        if (error) {
-          console.error("Error fetching log for date:", error);
-          return;
-        }
-        if (data) {
-          setEditing(data as L);
-          callbacks.current.setDatetime(toDatetimeLocal(data.datetime));
-          callbacks.current.onLoad(data as L);
-        } else {
+        if (found) {
+          setEditing(found as unknown as L);
+          callbacks.current.setDatetime(toDatetimeLocal(found.datetime));
+          callbacks.current.onLoad(found as unknown as L);
+        } else if (editingRef.current) {
           setEditing(null);
           callbacks.current.onReset();
         }
+      })
+      .catch((err) => {
+        if (!cancelled) console.error("Error fetching log for date:", err);
       });
     return () => {
       cancelled = true;
     };
+    // setEditing only touches a ref and a state setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activityId, day]);
 
   function startEdit(log: L) {
@@ -105,15 +105,9 @@ export function useLogEditor<L extends BaseLog>({ activityId, datetime, setDatet
       // Leave the stored instant alone unless the user actually moved it
       // (the form only has minute precision).
       const moved = toDatetimeLocal(editing.datetime) !== body.datetime;
-      saved = await apiFetch(`/logs/${editing.id}`, {
-        method: "PATCH",
-        body: JSON.stringify(moved ? { ...rest, datetime: when.toISOString() } : rest),
-      });
+      saved = (await updateLog(editing.id, moved ? { ...rest, datetime: when.toISOString() } : rest)) as unknown as L;
     } else {
-      saved = await apiFetch("/logs", {
-        method: "POST",
-        body: JSON.stringify({ ...rest, activity_id: activityId, datetime: when.toISOString() }),
-      });
+      saved = (await saveLog(activityId, { ...rest, datetime: when.toISOString() })) as unknown as L;
     }
     skipDayRef.current = toDatetimeLocal(saved.datetime).slice(0, 10);
     setEditing(saved);
@@ -121,7 +115,7 @@ export function useLogEditor<L extends BaseLog>({ activityId, datetime, setDatet
   }
 
   async function remove(log: L): Promise<void> {
-    await apiFetch(`/logs/${log.id}`, { method: "DELETE" });
+    await deleteLog(log.id);
     if (editing?.id === log.id) {
       skipDayRef.current = day;
       setEditing(null);

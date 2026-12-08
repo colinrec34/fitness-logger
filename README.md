@@ -52,10 +52,10 @@ npm run dev
 ## Project Structure
 ```
 src/
-├── api/              # API client (supabaseClient.ts: shim over the REST API)
+├── api/              # Typed API client (client.ts) and TanStack Query hooks (hooks.ts)
 ├── components/       # Reusable UI elements
 ├── lib/              # helpers
-├── pages/            # Activity pages (lifting, surf, etc.) and Home/Login pages
+├── pages/            # Home/Login/Settings and activities/ (registry.tsx, session/, route/, golfing/, lifting/, weight/)
 ├── App.tsx           # App entry point
 └── main.tsx          # Vite entry file
 
@@ -64,12 +64,12 @@ pico/
 ```
 
 ## 🔮 Planned Updates
-- Activity editing and deletion
-- Profile dashboard for managing activities (including Strava-connected types);
-- Generalize activities for easy management and no hardcoded pages
+- Managing activities from the UI (add, rename, deactivate) and a starter set at signup
+- Lifting upgrades (flexible sets, PRs, estimated 1RM)
+- Trends and history views
 
 ## 📌 Notes
-This was designed based on my personal logging ambitions, but can be easily extended to other activities and layouts. Generic templates are included in the pages/activities directory for quick addition of new activities. In the future, these templates will generate all the activities themselves, so no pages are hardcoded with custom ```.tsx``` files.
+This was designed based on my personal logging ambitions, but can be easily extended. A new "session at a location" activity is a config object in `src/pages/activities/session/config.ts` plus a row in the `activities` table; no new page component is needed.
 
 ## 📸 Screenshots
 

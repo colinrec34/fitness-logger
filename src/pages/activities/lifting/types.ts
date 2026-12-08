@@ -20,23 +20,6 @@ export interface LiftingLogData {
   notes?: string;
 }
 
-export interface LogRow {
-  id: string;
-  user_id: string;
-  activity_id: string;
-  datetime: string;
-  location_id?: string | null;
-  data: LiftingLogData;
-  created_at?: string;
-  updated_at?: string;
-}
+import type { LogRow as ApiLogRow } from "../../../api/client";
 
-export interface LocationRow {
-  id: string;
-  user_id: string;
-  activity_id: string;
-  name: string;
-  lat: number;
-  lon: number;
-  created_at?: string;
-}
+export type LogRow = ApiLogRow<LiftingLogData>;

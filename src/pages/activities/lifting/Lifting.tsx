@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   LineChart,
   Line,
@@ -10,8 +10,10 @@ import {
 import type { TooltipProps } from "recharts";
 import { format } from "date-fns";
 
-import { supabase } from "../../../api/supabaseClient";
-import { useAuth, useActivityId } from "../../../context/AuthContext";
+import { createLocation } from "../../../api/client";
+import { useInvalidateLocations, useInvalidateLogs, useLocations, useLogs } from "../../../api/hooks";
+import { useActivityId } from "../../../context/AuthContext";
+import { errorMessage, toast } from "../../../lib/toast";
 import { currentDatetimeLocal } from "../../../lib/datetimeLocal";
 import LocationSearchInput from "../../../components/LocationSearchInput";
 import { EditingBanner, LogRowActions } from "../../../components/LogEditControls";
@@ -19,13 +21,11 @@ import { useLogEditor } from "../../../lib/useLogEditor";
 
 import type {
   LiftSection,
-  // LiftingLogData,
+  LiftingLogData,
   LogRow,
-  LocationRow,
 } from "./types";
 
 export default function Lifting() {
-  const { user } = useAuth();
   const [datetime, setDatetime] = useState(currentDatetimeLocal);
 
   // Default empty lift section
@@ -64,91 +64,42 @@ export default function Lifting() {
   });
   const [notes, setNotes] = useState("");
 
-  const [logs, setLogs] = useState<LogRow[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const activityId = useActivityId("lifting");
+  const logsQuery = useLogs<LiftingLogData>(activityId);
+  const logs: LogRow[] = logsQuery.data ?? [];
+  const locations = useLocations(activityId).data ?? [];
+  const invalidateLogs = useInvalidateLogs();
+  const invalidateLocations = useInvalidateLocations();
 
-  // Location is optional (home workouts, older logs) — "" means none.
-  const [locations, setLocations] = useState<LocationRow[]>([]);
+  // Location is optional (home workouts, older logs): "" means none.
   const [locationId, setLocationId] = useState("");
   const [showAddLocation, setShowAddLocation] = useState(false);
   const [newLocationName, setNewLocationName] = useState("");
   const [newLat, setNewLat] = useState("");
   const [newLon, setNewLon] = useState("");
 
-  async function fetchLocations() {
-    if (!user || !activityId) return;
-    const { data, error } = await supabase
-      .from("locations")
-      .select("*")
-      .eq("user_id", user.id)
-      .eq("activity_id", activityId);
-    if (error) {
-      console.error("Error fetching locations:", error);
-      setLocations([]);
-    } else if (data) {
-      setLocations(data);
-    }
-  }
-
-  useEffect(() => {
-    fetchLocations();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, activityId]);
-
   async function addNewLocation() {
-    if (!user || !activityId || !newLocationName || !newLat || !newLon) {
-      alert("Please search for a place and provide a name.");
+    if (!newLocationName || !newLat || !newLon) {
+      toast.error("Search for a place and give it a name first.");
       return;
     }
-
     try {
-      const { data: created, error } = await supabase.from("locations").insert({
-        user_id: user.id,
+      const created = await createLocation({
         activity_id: activityId,
         name: newLocationName,
         lat: parseFloat(newLat),
         lon: parseFloat(newLon),
       });
-      if (error) throw error;
-
-      await fetchLocations();
-      if (created?.id) setLocationId(created.id);
+      await invalidateLocations();
+      setLocationId(created.id);
       setNewLocationName("");
       setNewLat("");
       setNewLon("");
       setShowAddLocation(false);
     } catch (err) {
-      console.error("Failed to add location:", err);
-      alert(err instanceof Error ? err.message : "Error adding location.");
+      toast.error(errorMessage(err, "Couldn't add the location."));
     }
   }
-
-  // Fetch all logs for this user/activity (for charts, history)
-  useEffect(() => {
-    async function fetchAllLogs() {
-      if (!user || !activityId) return;
-      setLoading(true);
-      setError(null);
-      const { data, error } = await supabase
-        .from("logs")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("activity_id", activityId)
-        .order("datetime", { ascending: true });
-
-      if (error) {
-        console.error("Error fetching logs:", error);
-        setError("Failed to load lifting data. Please refresh.");
-        setLogs([]);
-      } else if (data) {
-        setLogs(data);
-      }
-      setLoading(false);
-    }
-    fetchAllLogs();
-  }, [user, activityId]);
 
   function resetForm() {
     setSquat(emptyLiftSection());
@@ -200,9 +151,10 @@ export default function Lifting() {
   // On submit, validate and save log entry with upsert
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !activityId) return;
+    if (!activityId) return;
 
     try {
+      const wasEditing = !!editor.editing;
       const validateWeights = (lift: LiftSection) => {
         for (const set of [...lift.warmup, ...lift.work]) {
           if (
@@ -244,24 +196,10 @@ export default function Lifting() {
         },
       });
 
-      alert("Lifting session logged!");
-
-      // Refresh logs for charts
-      const { data: updatedLogs, error: fetchError } = await supabase
-        .from("logs")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("activity_id", activityId)
-        .order("datetime", { ascending: true });
-
-      if (fetchError) {
-        console.error("Error refreshing logs:", fetchError);
-      } else if (updatedLogs) {
-        setLogs(updatedLogs);
-      }
-    } catch (error) {
-      console.error("❌ Submission error:", error);
-      alert("Failed to save log. Please check your inputs.");
+      await invalidateLogs();
+      toast.success(wasEditing ? "Lifting session updated." : "Lifting session logged.");
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to save the session."));
     }
   };
 
@@ -269,10 +207,10 @@ export default function Lifting() {
     if (!window.confirm("Delete this session? This can't be undone.")) return;
     try {
       await editor.remove(log);
-      setLogs((prev) => prev.filter((l) => l.id !== log.id));
+      await invalidateLogs();
+      toast.success("Session deleted.");
     } catch (err) {
-      console.error("Delete error:", err);
-      alert("Failed to delete session.");
+      toast.error(errorMessage(err, "Failed to delete the session."));
     }
   };
 
@@ -602,10 +540,10 @@ export default function Lifting() {
           <h2 className="text-xl font-semibold mb-2">
             Lifting Session History
           </h2>
-          {loading ? (
+          {logsQuery.isPending ? (
             <p className="italic text-gray-400">Loading sessions...</p>
-          ) : error ? (
-            <p className="italic text-red-400">{error}</p>
+          ) : logsQuery.isError ? (
+            <p className="italic text-red-400">Failed to load lifting data. Please refresh.</p>
           ) : logs.length === 0 ? (
             <p className="italic text-gray-400">No sessions logged yet.</p>
           ) : (

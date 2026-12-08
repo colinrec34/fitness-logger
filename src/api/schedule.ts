@@ -1,4 +1,4 @@
-import { apiFetch } from "./supabaseClient";
+import { apiFetch } from "./client";
 
 // "rest", "any" workout, or specific activity slugs.
 export type PlannedDay = "rest" | "any" | string[];

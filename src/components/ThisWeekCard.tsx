@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { WEEKDAYS, getAdherence } from "../api/schedule";
 import type { Adherence, AdherenceDay, DayStatus, PlannedDay } from "../api/schedule";
 import { useAuth } from "../context/AuthContext";
+import { keys } from "../api/hooks";
 
 const STATUS_STYLE: Record<DayStatus, { icon: string; label: string; className: string }> = {
   met: { icon: "✅", label: "Done", className: "bg-green-600/30 border-green-500" },
@@ -17,14 +18,10 @@ const STATUS_STYLE: Record<DayStatus, { icon: string; label: string; className: 
 
 export default function ThisWeekCard() {
   const { activities } = useAuth();
-  const [data, setData] = useState<Adherence | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    getAdherence()
-      .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load schedule."));
-  }, []);
+  // Shares a cache key that log writes invalidate, so the week and streak
+  // are current after logging a workout.
+  const { data, error: queryError } = useQuery<Adherence>({ queryKey: keys.adherence, queryFn: () => getAdherence() });
+  const error = queryError ? queryError.message || "Failed to load schedule." : null;
 
   const nameOf = (slug: string) => activities.find((a) => a.slug === slug)?.display_name ?? slug;
   const describe = (planned: PlannedDay | null) =>

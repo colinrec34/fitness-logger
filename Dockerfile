@@ -23,5 +23,5 @@ RUN npx prisma generate
 COPY --from=frontend-build /app/dist /app/dist
 
 EXPOSE 3000
-# Create/sync the schema, then start the server.
-CMD ["sh", "-c", "npx prisma db push --skip-generate && node src/index.js"]
+# Apply pending migrations, then start the server (see scripts/start.sh).
+CMD ["sh", "scripts/start.sh"]

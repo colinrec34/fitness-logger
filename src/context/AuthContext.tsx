@@ -1,17 +1,10 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import type { User } from "../api/supabaseClient";
-import { supabase } from "../api/supabaseClient";
+import { auth, listActivities } from "../api/client";
+import type { Activity, User } from "../api/client";
+import { queryClient } from "../api/queryClient";
 
-export interface Activity {
-  id: string;
-  slug: string;
-  display_name: string;
-  placement_row: number;
-  placement_col: number;
-  is_active: boolean;
-  settings?: Record<string, unknown> | null;
-}
+export type { Activity };
 
 interface AuthContextValue {
   user: User | null;
@@ -21,7 +14,7 @@ interface AuthContextValue {
   // on it, so the app shows this instead of an empty shell.
   activitiesError: string | null;
   refreshActivities: () => Promise<void>;
-  signOut: () => Promise<void>;
+  signOut: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -33,30 +26,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [activitiesError, setActivitiesError] = useState<string | null>(null);
 
   async function fetchActivities() {
-    const { data, error } = await supabase.from("activities").select("*");
-    if (error) {
-      console.error("Error fetching activities:", error);
-      setActivitiesError(error.message || "Failed to load activities.");
-      return;
+    try {
+      setActivities(await listActivities());
+      setActivitiesError(null);
+    } catch (err) {
+      console.error("Error fetching activities:", err);
+      setActivitiesError(err instanceof Error ? err.message : "Failed to load activities.");
     }
-    setActivitiesError(null);
-    setActivities(data || []);
   }
 
   useEffect(() => {
+    let cancelled = false;
     // Routes are registered from the activity list, so wait for it before
     // leaving the loading state; otherwise a refresh on /running 404s briefly.
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      setUser(session?.user ?? null);
-      if (session) await fetchActivities();
-      setLoading(false);
+    auth.restore().then(async (restored) => {
+      if (cancelled) return;
+      setUser(restored);
+      if (restored) await fetchActivities();
+      if (!cancelled) setLoading(false);
     });
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-      if (session) {
+    const unsubscribe = auth.onChange((next) => {
+      // Cached logs/locations belong to whoever was signed in before.
+      queryClient.clear();
+      setUser(next);
+      if (next) {
         fetchActivities();
       } else {
         setActivities([]);
@@ -64,16 +58,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
-
-  async function signOut() {
-    await supabase.auth.signOut();
-  }
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, activities, activitiesError, refreshActivities: fetchActivities, signOut }}
+      value={{ user, loading, activities, activitiesError, refreshActivities: fetchActivities, signOut: auth.signOut }}
     >
       {children}
     </AuthContext.Provider>

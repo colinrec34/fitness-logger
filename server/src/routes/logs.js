@@ -10,14 +10,38 @@ async function ownsActivity(userId, activityId) {
   return prisma.activity.findFirst({ where: { id: activityId, user_id: userId } })
 }
 
-// GET /api/logs?activity_id=... — the caller's logs for one activity, oldest first.
+const MAX_LIMIT = 5000
+
+// GET /api/logs?activity_id=...[&from=ISO&to=ISO&order=asc|desc&limit=N]
+// The caller's logs for one activity, oldest first by default. `from`/`to`
+// bound datetime inclusively.
 router.get('/', async (req, res, next) => {
   try {
-    const { activity_id } = req.query
-    if (!activity_id) return res.status(400).json({ error: 'activity_id required' })
+    const { activity_id, from, to, order, limit } = req.query
+    if (!activity_id || typeof activity_id !== 'string') return res.status(400).json({ error: 'activity_id required' })
+
+    const datetime = {}
+    for (const [key, op, value] of [['from', 'gte', from], ['to', 'lte', to]]) {
+      if (value === undefined) continue
+      const when = parseDatetime(value)
+      if (!when) return res.status(400).json({ error: `${key} is not a valid date` })
+      datetime[op] = when
+    }
+    if (order !== undefined && order !== 'asc' && order !== 'desc') {
+      return res.status(400).json({ error: 'order must be asc or desc' })
+    }
+    let take
+    if (limit !== undefined) {
+      take = Number(limit)
+      if (!Number.isInteger(take) || take < 1 || take > MAX_LIMIT) {
+        return res.status(400).json({ error: `limit must be an integer from 1 to ${MAX_LIMIT}` })
+      }
+    }
+
     const logs = await prisma.log.findMany({
-      where: { user_id: req.userId, activity_id },
-      orderBy: { datetime: 'asc' },
+      where: { user_id: req.userId, activity_id, ...(Object.keys(datetime).length ? { datetime } : {}) },
+      orderBy: { datetime: order ?? 'asc' },
+      ...(take ? { take } : {}),
     })
     res.json(logs)
   } catch (err) {

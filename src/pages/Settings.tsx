@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { apiFetch } from "../api/supabaseClient";
+import { reorderActivities } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import type { Activity } from "../context/AuthContext";
 import WeeklyScheduleEditor from "../components/WeeklyScheduleEditor";
@@ -51,10 +51,7 @@ export default function Settings() {
     setSaving(true);
     setStatus(null);
     try {
-      await apiFetch("/activities/order", {
-        method: "PUT",
-        body: JSON.stringify({ slugs: order.map((a) => a.slug) }),
-      });
+      await reorderActivities(order.map((a) => a.slug));
       await refreshActivities();
       setStatus("Order saved.");
     } catch (err) {

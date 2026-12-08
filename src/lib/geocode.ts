@@ -1,4 +1,4 @@
-import { apiFetch } from "../api/supabaseClient";
+import { apiFetch } from "../api/client";
 
 export interface GeocodeResult {
   displayName: string;

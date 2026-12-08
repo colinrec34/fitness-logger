@@ -122,6 +122,30 @@ async function main() {
   assert(todayRow?.status === "met", "today's log counts toward today's plan");
   assert(adherence.currentStreak === 1, "streak is 1 after today's workout");
 
+  // Server-side filtering of the log list.
+  const older = new Date(Date.parse(datetime) - 3 * 86400000).toISOString();
+  res = await fetch(`${BASE}/api/logs`, {
+    method: "POST",
+    headers: auth,
+    body: JSON.stringify({ activity_id: activity.id, datetime: older, data: { holes: 9, score: 50 } }),
+  });
+  const olderLog = await res.json();
+  const q = (params) => fetch(`${BASE}/api/logs?activity_id=${activity.id}&${params}`, { headers: auth });
+  res = await q("order=desc&limit=1");
+  let rows = await res.json();
+  assert(res.status === 200 && rows.length === 1 && rows[0].id === logs[0].id, "order=desc&limit=1 returns only the newest log");
+  res = await q(`to=${encodeURIComponent(new Date(Date.parse(datetime) - 86400000).toISOString())}`);
+  rows = await res.json();
+  assert(rows.length === 1 && rows[0].id === olderLog.id, "to= bounds the list");
+  res = await q(`from=${encodeURIComponent(datetime)}`);
+  rows = await res.json();
+  assert(rows.length === 1 && rows[0].id === logs[0].id, "from= bounds the list (inclusive)");
+  res = await q("limit=0");
+  assert(res.status === 400, "an invalid limit is rejected");
+  res = await q("from=nope");
+  assert(res.status === 400, "an invalid from date is rejected");
+  await fetch(`${BASE}/api/logs/${olderLog.id}`, { method: "DELETE", headers: auth });
+
   // Editing and deleting a log in place.
   const logId = logs[0].id;
   res = await fetch(`${BASE}/api/logs/${logId}`, {
