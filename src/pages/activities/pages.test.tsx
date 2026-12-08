@@ -61,6 +61,23 @@ describe("session page (basketball)", () => {
     });
   });
 
+  it("repeats the last session's place and numbers into a fresh form", async () => {
+    // Only an older session: one today would open for editing instead.
+    api = installFakeApi({
+      locations: [court],
+      logs: [log({ id: "log-old", datetime: lastWeek.toISOString(), data: { duration_min: 60, games: 5, players: 10, notes: "old notes" } })],
+    });
+    const Page = activityPages.basketball;
+    renderWithQuery(<Page />);
+    fireEvent.click(await screen.findByText(/Repeat last session/));
+    await waitFor(() => expect((field("Duration (minutes)") as HTMLInputElement).value).toBe("60"));
+    expect((field("Games") as HTMLInputElement).value).toBe("5");
+    expect((field("Location") as HTMLSelectElement).value).toBe(court.id);
+    // Notes aren't carried over, and nothing is saved until the user does.
+    expect((field("Notes") as HTMLTextAreaElement).value).toBe("");
+    expect(api.writes()).toHaveLength(0);
+  });
+
   it("lists history with location names and loads today's session for editing", async () => {
     const Page = activityPages.basketball;
     renderWithQuery(<Page />);

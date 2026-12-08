@@ -72,7 +72,7 @@ itself; there's nothing to renew manually and no nginx involvement. Requires
 
 `AuthContext` (`src/context/AuthContext.tsx`) is the single source of truth for the authenticated user and their activity list. On login it fetches the `activities` table, which drives two things simultaneously:
 
-1. **Navbar** — `Navbar.tsx` sorts and renders links from `activities` ordered by `placement_row`/`placement_col`
+1. **Navbar** — `Navbar.tsx` sorts and renders links from `activities` ordered by `placement_row`/`placement_col`; below `md` the links fold into a Menu dropdown
 2. **Routes** — `App.tsx` dynamically registers a `<Route>` per active activity slug, mapping each slug to its component via `activityPages` in `src/pages/activities/registry.tsx`
 3. **Home** — `Home.tsx` puts `ThisWeekCard` on top, then two columns. Left, "Activities": one card per active activity (via `activityCards` in the same registry) showing its latest log, re-sorted newest-first by `GET /api/logs/latest` (most recent log time per activity slug), never-logged activities last in placement order. Every card, Lifting included, is an `ActivityCard` (`src/components/ActivityCard.tsx`: title linking to the page, date, optional map, rows, notes). Weight has no card. Right, "Athletic Profile" (`src/components/profile/AthleticProfile.tsx`, a lazy chunk): body weight (latest, 7-day average, 30/90-day change from `weight/stats.ts`, `WeightChart`), past-year totals linking to `/trends`, then a panel per activity in placement order: lift bests with estimated 1RM and goal progress, run/hike totals and records (`route/records.ts`), and the first three `SessionConfig.stats` for session activities.
 
@@ -117,6 +117,12 @@ This means adding a new activity type requires: an entry in the registry and in 
 In the form (`LiftCard`), each lift starts collapsed showing the last session's working sets; "Log" opens it prefilled with them, and rows can be added or removed. `Lifting.tsx` keeps only the lifts the user touched in state; the rest are derived (`formFor`) from the session being edited or the last session. Saving starts from the edited log's data so lifts no longer on the page keep theirs. `LiftCharts` shows per-lift history with records and an Epley estimated 1RM (`estimateOneRepMax`, sets of 12 reps or fewer).
 
 Feedback to the user goes through `toast.success` / `toast.error` (`src/lib/toast.ts`, rendered by `<Toaster />` in `App.tsx`), not `alert()`. Deletes still use `window.confirm`.
+
+### Phone use and the installable app
+
+Below `lg` the dashboard shows one column at a time behind an Activities / Athletic Profile switch. Shortcuts for daily logging: "+ Log" on manual activities' cards (`ActivityCard`'s `logLabel`; imported runs and hikes have none), "Repeat last session" on session pages (place and numbers, not notes), and a "Weigh-in now" field in the profile's weight panel.
+
+`vite-plugin-pwa` (`vite.config.ts`) emits `manifest.webmanifest` and a service worker that precaches the app shell only; `/api` is never cached, so there is no offline data or offline logging, and a new build takes over on the next load. Service workers need a secure context, so installing works from the tailnet HTTPS address, not plain-HTTP `fitness.home`. Icons are PNGs rendered from `public/icon.svg` by `node scripts/make-icons.mjs` (uses the Playwright Chromium); rerun it after changing the SVG.
 
 ### Trends
 

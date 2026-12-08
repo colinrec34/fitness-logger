@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 let counter = 0;
 
@@ -77,4 +77,14 @@ export async function seedRun(session: Session, slug: "running" | "hiking", ago:
       map: { summary_polyline: SAMPLE_POLYLINE },
     },
   });
+}
+
+// Runs `check` against the navbar links. On a phone they sit behind the Menu
+// button, so the menu is opened for the check and closed again afterwards.
+export async function withNav(page: Page, check: (nav: Locator) => Promise<void>) {
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const phone = await menu.isVisible();
+  if (phone) await menu.click();
+  await check(page.getByRole("navigation"));
+  if (phone) await page.getByRole("button", { name: "Close", exact: true }).click();
 }

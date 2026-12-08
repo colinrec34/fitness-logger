@@ -7,7 +7,7 @@ import { describeWork, liftSection } from "./lifts";
 import { useLifts } from "./useLifts";
 import type { LiftingLogData } from "./types";
 
-const frame = { href: "/lifting", emoji: "🏋️‍♂️", fallbackTitle: "Last Lifting Session" };
+const frame = { href: "/lifting", emoji: "🏋️‍♂️", logLabel: "Log lifting", fallbackTitle: "Last Lifting Session" };
 
 // Dashboard card for the latest lifting session, in the same shape as every
 // other activity's card: where, when, and the working sets of each lift done.

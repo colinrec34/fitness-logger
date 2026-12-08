@@ -15,6 +15,7 @@ export default function SessionHomeCard({ config }: { config: SessionConfig }) {
   const frame = {
     href: `/${config.slug}`,
     emoji: config.emoji,
+    logLabel: `Log ${config.name.toLowerCase()}`,
     fallbackTitle: config.cardFallbackTitle ?? `Last ${config.name} Session`,
   };
 

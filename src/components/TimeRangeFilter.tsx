@@ -10,7 +10,8 @@ type Props = {
 
 export default function TimeRangeFilter({ selected, onChange }: Props) {
   return (
-    <div className="flex">
+    // Scrolls sideways rather than spilling out of a narrow card.
+    <div className="flex max-w-full overflow-x-auto scroll-hide">
       {RANGES.map((range, i) => {
         const isActive = range === selected;
         const rounded =
@@ -23,7 +24,8 @@ export default function TimeRangeFilter({ selected, onChange }: Props) {
           <button
             key={range}
             onClick={() => onChange(range)}
-            className={`px-3 py-1 text-xs font-medium ${rounded} ${
+            type="button"
+            className={`px-3 py-1 text-xs font-medium shrink-0 ${rounded} ${
               isActive
                 ? "bg-blue-600 text-white"
                 : "bg-slate-700 text-gray-300 hover:bg-slate-600"

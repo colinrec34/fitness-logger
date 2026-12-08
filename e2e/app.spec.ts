@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createUser, daysAgo, field, seedRun, signIn } from "./helpers";
+import { createUser, daysAgo, field, seedRun, signIn, withNav } from "./helpers";
 
 test("sign up through the form lands on a dashboard with the starter activities", async ({ page }) => {
   const email = `e2e-ui-${Date.now()}-${test.info().project.name}@example.com`;
@@ -11,29 +11,29 @@ test("sign up through the form lands on a dashboard with the starter activities"
   await page.locator('button[type="submit"]').click();
 
   await expect(page.getByRole("heading", { name: /This Week/ })).toBeVisible();
-  const nav = page.getByRole("navigation");
-  await expect(nav.getByRole("link", { name: "Weight" })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Lifting" })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Trends" })).toBeVisible();
+  await withNav(page, async (nav) => {
+    await expect(nav.getByRole("link", { name: "Weight" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Lifting" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Trends" })).toBeVisible();
+  });
 });
 
 test("add, rename and hide an activity in Settings", async ({ page, request }) => {
   await signIn(page, await createUser(request));
   await page.goto("/settings");
-  const nav = page.getByRole("navigation");
 
   await page.getByRole("button", { name: "+ Tennis" }).click();
-  await expect(nav.getByRole("link", { name: "Tennis" })).toBeVisible();
+  await withNav(page, (nav) => expect(nav.getByRole("link", { name: "Tennis" })).toBeVisible());
   await expect(page.getByRole("button", { name: "+ Tennis" })).toHaveCount(0);
 
   const row = page.getByRole("listitem").filter({ hasText: "Tennis" });
   await row.getByRole("button", { name: "Rename" }).click();
   await page.getByLabel("New name for Tennis").fill("Pickleball");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(nav.getByRole("link", { name: "Pickleball" })).toBeVisible();
+  await withNav(page, (nav) => expect(nav.getByRole("link", { name: "Pickleball" })).toBeVisible());
 
   await page.getByRole("listitem").filter({ hasText: "Pickleball" }).getByLabel("Show in navbar and dashboard").click(); // saves, then re-renders unchecked
-  await expect(nav.getByRole("link", { name: "Pickleball" })).toHaveCount(0);
+  await withNav(page, (nav) => expect(nav.getByRole("link", { name: "Pickleball" })).toHaveCount(0));
   await expect(page.getByText("Pickleball (hidden)")).toBeVisible();
 });
 
@@ -129,4 +129,42 @@ test("reloading an activity page or Trends keeps you there", async ({ page, requ
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.getByRole("heading").first()).toBeVisible();
   }
+});
+
+test("dashboard shortcuts: quick weigh-in, Log on a card, repeat last session", async ({ page, request }) => {
+  const session = await createUser(request);
+  const basketball = { id: await session.addActivity("basketball") };
+  const court = await session.api("POST", "/locations", { activity_id: basketball.id, name: "Rec Center", lat: 39.74, lon: -104.99 });
+  await session.api("POST", "/logs", { activity_id: basketball.id, location_id: court.id, datetime: daysAgo(3, 18), data: { duration_min: 75, games: 4, players: 10 } });
+  await signIn(page, session);
+  await page.goto("/");
+
+  // On a phone the profile is behind a switch; on a wide screen it's already there.
+  const profileTab = page.getByRole("button", { name: /Athletic Profile/ });
+  if (await profileTab.isVisible()) await profileTab.click();
+  await page.getByLabel("Weigh-in now").fill("181.4");
+  await page.getByRole("region", { name: /Body weight/ }).getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Logged 181.4 lbs.")).toBeVisible();
+  await expect(page.getByRole("region", { name: /Body weight/ })).toContainText("181.4 lbs");
+
+  const activitiesTab = page.getByRole("button", { name: /Activities/ });
+  if (await activitiesTab.isVisible()) await activitiesTab.click();
+  await page.getByRole("link", { name: "Log basketball" }).click();
+  await expect(page).toHaveURL(/\/basketball$/);
+
+  await page.getByRole("button", { name: /Repeat last session/ }).click();
+  await expect(field(page, "Duration (minutes)")).toHaveValue("75");
+  await expect(field(page, "Games")).toHaveValue("4");
+  await expect(field(page, "Location")).toHaveValue(court.id);
+});
+
+test("the app is installable: manifest, icons and a service worker that leaves the API alone", async ({ request }) => {
+  const manifest = await (await request.get("/manifest.webmanifest")).json();
+  expect(manifest.display).toBe("standalone");
+  expect(manifest.icons.map((i: { sizes: string }) => i.sizes)).toEqual(expect.arrayContaining(["192x192", "512x512"]));
+  for (const icon of manifest.icons) expect((await request.get(icon.src)).status()).toBe(200);
+  const sw = await request.get("/sw.js");
+  expect(sw.status()).toBe(200);
+  expect(await sw.text()).not.toContain("/api/logs");
+  expect((await request.get("/api/nope")).status()).toBe(404);
 });

@@ -1,18 +1,19 @@
 // The dashboard's right-hand column: stats and records per activity the user
 // has (weight, runs, hikes, lifts, other sessions) plus the year at a glance.
-import { useMemo } from "react";
-import type { ReactNode } from "react";
+import { useMemo, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 
-import { countsAsWorkout } from "../../api/client";
+import { countsAsWorkout, saveLog } from "../../api/client";
 import type { Activity } from "../../api/client";
-import { keys, useLogs, useSlimLogs, useTimeline } from "../../api/hooks";
+import { keys, useInvalidateLogs, useLogs, useSlimLogs, useTimeline } from "../../api/hooks";
 import { getAdherence } from "../../api/schedule";
 import type { Adherence } from "../../api/schedule";
 import { useAuth } from "../../context/AuthContext";
 import { formatPace } from "../../lib/format";
+import { errorMessage, toast } from "../../lib/toast";
 import { heatmapWeeks, windowStart } from "../../lib/trends";
 
 import { liftHistory, liftRecords, unitFor } from "../../pages/activities/lifting/lifts";
@@ -96,13 +97,62 @@ function YearPanel({ activities }: { activities: Activity[] }) {
 
 const signed = (n: number | null) => (n === null ? "—" : `${n > 0 ? "+" : ""}${n} lbs`);
 
+// Log a weigh-in for right now without leaving the dashboard.
+function QuickWeight({ activityId }: { activityId: string }) {
+  const invalidateLogs = useInvalidateLogs();
+  const [value, setValue] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    const weight = Number(value);
+    if (value.trim() === "" || !Number.isFinite(weight) || weight <= 0 || weight > 1500) {
+      toast.error("Enter your weight in pounds.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await saveLog(activityId, { datetime: new Date().toISOString(), data: { weight } });
+      await invalidateLogs();
+      setValue("");
+      toast.success(`Logged ${weight} lbs.`);
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to save the weight."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={save} className="flex items-center gap-2 mb-4">
+      <label htmlFor="quick-weight" className="text-sm text-gray-300 shrink-0">
+        Weigh-in now
+      </label>
+      <input
+        id="quick-weight"
+        type="number"
+        step="any"
+        inputMode="decimal"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder="lbs"
+        className="min-w-0 flex-1 max-w-32 bg-slate-900 border border-slate-600 rounded px-2 py-1.5 text-white"
+      />
+      <button type="submit" disabled={saving} className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-sm px-3 py-1.5 rounded">
+        {saving ? "Saving..." : "Save"}
+      </button>
+    </form>
+  );
+}
+
 function WeightPanel({ activity }: { activity: Activity }) {
   const logs = useLogs<WeightLogData>(activity.id);
   const trend = useMemo(() => weightTrend((logs.data ?? []).map((l) => ({ datetime: l.datetime, weight: l.data.weight }))), [logs.data]);
   const summary = weightSummary(trend);
 
   return (
-    <Panel title="⚖️ Body weight" href="/weight" linkText="Log">
+    <Panel title="⚖️ Body weight" href="/weight" linkText="History">
+      <QuickWeight activityId={activity.id} />
       {logs.isPending ? (
         <Note>Loading...</Note>
       ) : logs.isError ? (

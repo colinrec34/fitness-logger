@@ -170,6 +170,16 @@ export default function SessionActivityPage({
     (log) => num(log.data, config.mapMetric.key)
   );
 
+  // "Repeat last session": same place and numbers as the most recent one,
+  // for now. Notes (and anything an extension adds, like a scorecard) start fresh.
+  const lastLog = logs.reduce<SessionLog | null>((latest, l) => (!latest || l.datetime > latest.datetime ? l : latest), null);
+  function repeatLast() {
+    if (!lastLog) return;
+    setLocationId(lastLog.location_id ?? "");
+    setValues(valuesFromLog(config, lastLog.data ?? {}));
+    toast.success("Filled in from your last session. Adjust and save.");
+  }
+
   function defaultField(field: FieldDef) {
     return (
       <input
@@ -184,10 +194,17 @@ export default function SessionActivityPage({
   }
 
   return (
-    <div className="flex flex-col md:flex-row gap-8 p-6">
+    <div className="flex flex-col md:flex-row gap-8 p-2 sm:p-6">
       {/* Left column: form + history */}
       <div className="flex-1 space-y-6">
-        <h1 className="text-3xl font-bold">Log a {config.name} Session</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-3xl font-bold">Log a {config.name} Session</h1>
+          {lastLog && !editor.editing && (
+            <button type="button" onClick={repeatLast} className="bg-slate-700 hover:bg-slate-600 text-white text-sm px-3 py-2 rounded">
+              ↻ Repeat last session
+            </button>
+          )}
+        </div>
         <form onSubmit={handleSubmit} className="space-y-4 bg-slate-800 p-6 rounded-xl shadow-md">
           {editor.editing && (
             <EditingBanner

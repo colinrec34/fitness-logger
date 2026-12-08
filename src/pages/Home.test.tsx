@@ -1,6 +1,6 @@
 // The dashboard against the in-memory API: activity cards on the left, the
 // athletic profile on the right. Maps and charts are stubbed.
-import { configure, render, screen, within } from "@testing-library/react";
+import { configure, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -127,6 +127,39 @@ describe("dashboard", () => {
     expect(await within(cards).findByText("No sessions logged yet.")).toBeTruthy();
     expect(await within(await panel(/Body weight/)).findByText("No weigh-ins yet.")).toBeTruthy();
     expect(await within(await panel(/Lifting/)).findByText("No lifts logged yet.")).toBeTruthy();
+  });
+
+  it("logs a weigh-in from the profile and offers Log shortcuts on manual activities only", async () => {
+    setup(
+      [activity("weight", "Weight", 0), activity("running", "Running", 1), activity("tennis", "Tennis", 2)],
+      [log("running", 1, { name: "Run", distance: 3 * MILE, moving_time: 1500 })]
+    );
+    const weight = await panel(/Body weight/);
+    fireEvent.change(await within(weight).findByLabelText("Weigh-in now"), { target: { value: "0" } });
+    fireEvent.click(within(weight).getByText("Save"));
+    await within(weight).findByText("No weigh-ins yet.");
+
+    fireEvent.change(within(weight).getByLabelText("Weigh-in now"), { target: { value: "182.5" } });
+    fireEvent.click(within(weight).getByText("Save"));
+    await within(weight).findByText("Latest");
+    expect(stat(weight, "Latest")).toContain("182.5 lbs");
+
+    const cards = screen.getByRole("region", { name: "Activities" });
+    expect((await within(cards).findByRole("link", { name: "Log tennis" })).getAttribute("href")).toBe("/tennis");
+    await within(cards).findByRole("heading", { name: /Run/ });
+    // Runs are imported, so there's nothing to log by hand.
+    expect(within(cards).queryByRole("link", { name: /^Log run/i })).toBeNull();
+  });
+
+  it("has a section switch for phones, starting on activities", async () => {
+    setup([activity("lifting", "Lifting", 0)], []);
+    const switcher = await screen.findByRole("group", { name: "Dashboard section" });
+    const [activitiesTab, profileTab] = within(switcher).getAllByRole("button");
+    expect(activitiesTab.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("region", { name: "Athletic profile" }).className).toContain("hidden lg:block");
+    fireEvent.click(profileTab);
+    expect(screen.getByRole("region", { name: "Athletic profile" }).className).not.toContain("hidden");
+    expect(screen.getByRole("region", { name: "Activities" }).className).toContain("hidden lg:block");
   });
 
   it("with no activities at all, points to Settings", async () => {

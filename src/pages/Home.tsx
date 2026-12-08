@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useLatestLogTimes } from "../api/hooks";
@@ -15,6 +15,8 @@ const placeholder = <div className="bg-slate-800 rounded-lg p-6 h-40 animate-pul
 // activity (left) beside the athletic profile of stats and records (right).
 export default function Home() {
   const { activities } = useAuth();
+  // Phones show one column at a time; wide screens show both.
+  const [tab, setTab] = useState<"activities" | "profile">("activities");
   // slug -> most recent log time (ms). null while loading; {} if the request
   // failed, which leaves the cards in their Settings order.
   const latestQuery = useLatestLogTimes();
@@ -37,9 +39,25 @@ export default function Home() {
         <ThisWeekCard />
       </section>
 
+      <div className="lg:hidden flex mb-6" role="group" aria-label="Dashboard section">
+        {(["activities", "profile"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            aria-pressed={tab === t}
+            onClick={() => setTab(t)}
+            className={`flex-1 py-2 text-sm font-medium first:rounded-l last:rounded-r ${
+              tab === t ? "bg-blue-600 text-white" : "bg-slate-700 text-gray-300 hover:bg-slate-600"
+            }`}
+          >
+            {t === "activities" ? "🏅 Activities" : "🧬 Athletic Profile"}
+          </button>
+        ))}
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        <section className="lg:col-span-7" aria-label="Activities">
-          <h2 className={heading}>🏅 Activities</h2>
+        <section className={`lg:col-span-7 ${tab === "activities" ? "" : "hidden lg:block"}`} aria-label="Activities">
+          <h2 className={`${heading} hidden lg:block`}>🏅 Activities</h2>
           {latest === null ? (
             <p className="text-gray-400">Loading…</p>
           ) : cards.length > 0 ? (
@@ -65,8 +83,8 @@ export default function Home() {
           )}
         </section>
 
-        <section className="lg:col-span-5" aria-label="Athletic profile">
-          <h2 className={heading}>🧬 Athletic Profile</h2>
+        <section className={`lg:col-span-5 ${tab === "profile" ? "" : "hidden lg:block"}`} aria-label="Athletic profile">
+          <h2 className={`${heading} hidden lg:block`}>🧬 Athletic Profile</h2>
           <Suspense fallback={placeholder}>
             <AthleticProfile />
           </Suspense>

@@ -47,5 +47,16 @@ test.describe("screenshots", () => {
       const name = path === "/" ? "dashboard" : path.slice(1);
       await page.screenshot({ path: `${dir}/${info.project.name}-${name}.png`, fullPage: true });
     }
+    // Phone-only views: the dashboard's profile side and the open menu.
+    await page.goto("/");
+    const profileTab = page.getByRole("button", { name: /Athletic Profile/ });
+    if (await profileTab.isVisible()) {
+      await profileTab.click();
+      await page.waitForLoadState("networkidle");
+      await page.waitForTimeout(800);
+      await page.screenshot({ path: `${dir}/${info.project.name}-dashboard-profile.png`, fullPage: true });
+      await page.getByRole("button", { name: "Menu", exact: true }).click();
+      await page.screenshot({ path: `${dir}/${info.project.name}-menu.png` });
+    }
   });
 });
