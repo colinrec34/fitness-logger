@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useLatestLogTimes } from "../api/hooks";
 import { activityCards as cardComponents, progressSlugs } from "./activities/registry";
@@ -51,7 +52,13 @@ export default function Home() {
             })}
           </CardGrid>
         ) : (
-          <p className="text-gray-400">No progress activities yet.</p>
+          <p className="text-gray-400">
+            No progress activities yet.{" "}
+            <Link to="/settings" className="text-blue-400 hover:underline">
+              Add one in Settings
+            </Link>
+            .
+          </p>
         )}
       </section>
 
@@ -69,7 +76,13 @@ export default function Home() {
             })}
           </CardGrid>
         ) : (
-          <p className="text-gray-400">No outdoor activities yet.</p>
+          <p className="text-gray-400">
+            No outdoor activities yet.{" "}
+            <Link to="/settings" className="text-blue-400 hover:underline">
+              Add one in Settings
+            </Link>
+            .
+          </p>
         )}
       </section>
     </div>

@@ -20,7 +20,25 @@ export interface FakeLocation {
   data?: unknown;
 }
 
-export function installFakeApi(seed: { logs?: FakeLog[]; locations?: FakeLocation[] } = {}) {
+export interface FakeActivity {
+  id: string;
+  slug: string;
+  display_name: string;
+  placement_row: number;
+  placement_col: number;
+  is_active: boolean;
+  settings?: Record<string, unknown> | null;
+}
+
+const TYPES = [
+  { slug: "weight", display_name: "Weight" },
+  { slug: "lifting", display_name: "Lifting" },
+  { slug: "running", display_name: "Running", imported: true },
+  { slug: "tennis", display_name: "Tennis" },
+];
+
+export function installFakeApi(seed: { logs?: FakeLog[]; locations?: FakeLocation[]; activities?: FakeActivity[] } = {}) {
+  const activities = [...(seed.activities ?? [])];
   const logs = [...(seed.logs ?? [])];
   const locations = [...(seed.locations ?? [])];
   const calls: { method: string; path: string; body: unknown }[] = [];
@@ -36,6 +54,43 @@ export function installFakeApi(seed: { logs?: FakeLog[]; locations?: FakeLocatio
     const body = init.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, path, body });
 
+    if (path === "/auth/me") return respond(200, { id: "u1", email: "a@example.com" });
+    if (path === "/activities" && method === "GET") {
+      return respond(200, [...activities].sort((a, b) => a.placement_row - b.placement_row));
+    }
+    if (path === "/activities/types") return respond(200, TYPES);
+    if (path === "/activities" && method === "POST") {
+      const type = TYPES.find((t) => t.slug === body.slug);
+      if (!type) return respond(400, { error: "Unknown activity type" });
+      const created: FakeActivity = {
+        id: `act-${type.slug}`,
+        slug: type.slug,
+        display_name: type.display_name,
+        placement_row: Math.max(-1, ...activities.map((a) => a.placement_row)) + 1,
+        placement_col: 0,
+        is_active: true,
+        settings: null,
+      };
+      activities.push(created);
+      return respond(201, created);
+    }
+    if (path === "/activities/order" && method === "PUT") {
+      (body.slugs as string[]).forEach((slug, i) => {
+        activities.find((a) => a.slug === slug)!.placement_row = i;
+      });
+      return respond(200, activities);
+    }
+    const activityMatch = path.match(/^\/activities\/([^/]+)$/);
+    if (activityMatch && method === "PATCH") {
+      const i = activities.findIndex((a) => a.id === activityMatch[1]);
+      if (i < 0) return respond(404, { error: "Activity not found" });
+      const { settings, ...rest } = body;
+      activities[i] = { ...activities[i], ...rest, ...(settings && { settings: { ...activities[i].settings, ...settings } }) };
+      return respond(200, activities[i]);
+    }
+    if (path === "/schedule" && method === "GET") {
+      return respond(200, { schedule: null, workout_activities: [] });
+    }
     if (path === "/logs" && method === "GET") {
       const q = url.searchParams;
       let rows = logs.filter((l) => l.activity_id === q.get("activity_id"));
@@ -77,5 +132,5 @@ export function installFakeApi(seed: { logs?: FakeLog[]; locations?: FakeLocatio
   });
 
   vi.stubGlobal("fetch", fetchMock);
-  return { logs, locations, calls, writes: () => calls.filter((c) => c.method !== "GET") };
+  return { activities, logs, locations, calls, writes: () => calls.filter((c) => c.method !== "GET") };
 }

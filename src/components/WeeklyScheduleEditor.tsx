@@ -20,7 +20,15 @@ const chip = (selected: boolean) =>
 
 // onLoaded fires once, after the loaded editor has rendered (Settings uses it
 // to scroll to #schedule once the page is tall enough to scroll).
-export default function WeeklyScheduleEditor({ onLoaded }: { onLoaded?: () => void }) {
+// Bump activitiesVersion when the activity list changes elsewhere on the page:
+// the selectable workouts are re-fetched without touching unsaved plan edits.
+export default function WeeklyScheduleEditor({
+  onLoaded,
+  activitiesVersion = 0,
+}: {
+  onLoaded?: () => void;
+  activitiesVersion?: number;
+}) {
   const onLoadedRef = useRef(onLoaded);
   onLoadedRef.current = onLoaded;
   const firedRef = useRef(false);
@@ -46,6 +54,19 @@ export default function WeeklyScheduleEditor({ onLoaded }: { onLoaded?: () => vo
       .catch((err) => setStatus(err instanceof Error ? err.message : "Failed to load schedule."))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (activitiesVersion === 0) return;
+    let stale = false;
+    getSchedule()
+      .then(({ workout_activities }) => {
+        if (!stale) setActivities(workout_activities);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [activitiesVersion]);
 
   useEffect(() => {
     if (loading || firedRef.current) return;

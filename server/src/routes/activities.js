@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { Prisma } from '@prisma/client'
 import prisma from '../lib/prisma.js'
 import { authenticate } from '../middleware/auth.js'
+import { ACTIVITY_TYPES, activityType, cleanDisplayName, MAX_DISPLAY_NAME } from '../lib/activityTypes.js'
 
 const router = Router()
 router.use(authenticate)
@@ -19,22 +20,36 @@ router.get('/', async (req, res, next) => {
   }
 })
 
+// The activity types that can be added, for the Settings "add" list.
+router.get('/types', (req, res) => {
+  res.json(ACTIVITY_TYPES)
+})
+
+// Add one of the known activity types. It goes last in the ordering;
+// display_name defaults to the type's own name.
 router.post('/', async (req, res, next) => {
   try {
-    const { slug, display_name, placement_row, placement_col, is_active } = req.body
-    if (!slug || !display_name) return res.status(400).json({ error: 'slug and display_name required' })
+    const type = activityType(req.body.slug)
+    if (!type) return res.status(400).json({ error: 'Unknown activity type' })
+    let display_name = type.display_name
+    if (req.body.display_name !== undefined) {
+      display_name = cleanDisplayName(req.body.display_name)
+      if (!display_name) return res.status(400).json({ error: `display_name must be 1-${MAX_DISPLAY_NAME} characters` })
+    }
+    const last = await prisma.activity.aggregate({ where: { user_id: req.userId }, _max: { placement_row: true } })
     const activity = await prisma.activity.create({
       data: {
         user_id: req.userId,
-        slug,
+        slug: type.slug,
         display_name,
-        placement_row: placement_row ?? 0,
-        placement_col: placement_col ?? 0,
-        is_active: is_active ?? true,
+        placement_row: (last._max.placement_row ?? -1) + 1,
+        placement_col: 0,
       },
     })
     res.status(201).json(activity)
   } catch (err) {
+    // Unique (user_id, slug), or a placement taken by a concurrent add.
+    if (err.code === 'P2002') return res.status(409).json({ error: 'You already have that activity' })
     next(err)
   }
 })
@@ -78,7 +93,14 @@ router.patch('/:id', async (req, res, next) => {
   try {
     const existing = await prisma.activity.findFirst({ where: { id: req.params.id, user_id: req.userId } })
     if (!existing) return res.status(404).json({ error: 'Activity not found' })
-    const { display_name, is_active, placement_row, placement_col, settings } = req.body
+    const { is_active, placement_row, placement_col, settings } = req.body
+    let display_name
+    if (req.body.display_name !== undefined) {
+      display_name = cleanDisplayName(req.body.display_name)
+      if (!display_name) return res.status(400).json({ error: `display_name must be 1-${MAX_DISPLAY_NAME} characters` })
+    }
+    if (is_active !== undefined && typeof is_active !== 'boolean')
+      return res.status(400).json({ error: 'is_active must be true or false' })
     // Settings hold unrelated keys (counts_as_workout, per-activity options),
     // so a PATCH merges into them; send a key as null to remove it, or
     // settings: null to clear everything.

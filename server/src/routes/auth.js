@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import prisma from '../lib/prisma.js'
 import { authenticate } from '../middleware/auth.js'
+import { activityType, STARTER_SLUGS } from '../lib/activityTypes.js'
 
 const router = Router()
 
@@ -25,7 +26,23 @@ router.post('/signup', async (req, res, next) => {
     if (existing) return res.status(409).json({ error: 'Email already in use' })
 
     const hashed = await bcrypt.hash(password, 10)
-    const user = await prisma.user.create({ data: { email, password: hashed }, select: { id: true, email: true } })
+    // A new account starts with a few activities so the app isn't empty;
+    // the rest are added from Settings.
+    const user = await prisma.user.create({
+      data: {
+        email,
+        password: hashed,
+        activities: {
+          create: STARTER_SLUGS.map((slug, i) => ({
+            slug,
+            display_name: activityType(slug).display_name,
+            placement_row: i,
+            placement_col: 0,
+          })),
+        },
+      },
+      select: { id: true, email: true },
+    })
     res.status(201).json({ token: sign(user), user })
   } catch (err) {
     next(err)

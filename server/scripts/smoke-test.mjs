@@ -43,10 +43,28 @@ async function main() {
   res = await fetch(`${BASE}/api/activities`, {
     method: "POST",
     headers: auth,
-    body: JSON.stringify({ slug: "smoke-golf", display_name: "Smoke Golf" }),
+    body: JSON.stringify({ slug: "golfing", display_name: "Smoke Golf" }),
   });
   assert(res.status === 201, "POST /api/activities returns 201");
   const activity = await res.json();
+  assert(activity.display_name === "Smoke Golf", "POST /api/activities keeps a custom display name");
+
+  res = await fetch(`${BASE}/api/activities`, { method: "POST", headers: auth, body: JSON.stringify({ slug: "golfing" }) });
+  assert(res.status === 409, "adding an activity twice is rejected");
+  res = await fetch(`${BASE}/api/activities`, { method: "POST", headers: auth, body: JSON.stringify({ slug: "no-such-sport" }) });
+  assert(res.status === 400, "adding an unknown activity type is rejected");
+  res = await fetch(`${BASE}/api/activities/types`, { headers: auth });
+  const types = await res.json();
+  assert(res.status === 200 && types.some((t) => t.slug === "tennis"), "GET /api/activities/types lists the known types");
+  res = await fetch(`${BASE}/api/activities`, { method: "POST", headers: auth, body: JSON.stringify({ slug: "tennis" }) });
+  const tennis = await res.json();
+  assert(res.status === 201 && tennis.display_name === "Tennis", "an added activity defaults to its type's name");
+  assert(tennis.placement_row === activity.placement_row + 1, "an added activity is placed after the existing ones");
+  res = await fetch(`${BASE}/api/activities/${tennis.id}`, { method: "PATCH", headers: auth, body: JSON.stringify({ display_name: "  Pickleball ", is_active: false }) });
+  const renamed = await res.json();
+  assert(renamed.display_name === "Pickleball" && renamed.is_active === false, "PATCH /api/activities/:id renames and deactivates");
+  res = await fetch(`${BASE}/api/activities/${tennis.id}`, { method: "PATCH", headers: auth, body: JSON.stringify({ display_name: "   " }) });
+  assert(res.status === 400, "a blank display name is rejected");
 
   res = await fetch(`${BASE}/api/activities`, { headers: auth });
   assert(res.status === 200, "GET /api/activities returns 200");
@@ -54,6 +72,10 @@ async function main() {
   assert(
     Array.isArray(activities) && activities.some((a) => a.id === activity.id),
     "created activity appears in the activities list"
+  );
+  assert(
+    activities.slice(0, 2).map((a) => a.slug).join() === "weight,lifting",
+    "a new account starts with the starter activities, in order"
   );
 
   res = await fetch(`${BASE}/api/locations`, {
@@ -86,7 +108,7 @@ async function main() {
   assert(res.status === 200, "GET /api/logs/latest returns 200");
   const latest = await res.json();
   assert(
-    latest.length === 1 && latest[0].slug === "smoke-golf" && new Date(latest[0].datetime).toISOString() === datetime,
+    latest.length === 1 && latest[0].slug === "golfing" && new Date(latest[0].datetime).toISOString() === datetime,
     "latest log time per activity is reported by slug"
   );
 
@@ -95,7 +117,7 @@ async function main() {
   const initial = await res.json();
   assert(initial.schedule === null, "a new user has no schedule yet");
   assert(
-    initial.workout_activities.some((a) => a.slug === "smoke-golf"),
+    initial.workout_activities.some((a) => a.slug === "golfing"),
     "the created activity is schedulable"
   );
 
@@ -106,7 +128,7 @@ async function main() {
   });
   assert(res.status === 400, "PUT /api/schedule rejects an unknown activity slug");
 
-  const everyDay = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [d, ["smoke-golf"]]));
+  const everyDay = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [d, ["golfing"]]));
   res = await fetch(`${BASE}/api/schedule`, {
     method: "PUT",
     headers: auth,
@@ -188,7 +210,7 @@ async function main() {
   res = await fetch(`${BASE}/api/activities`, {
     method: "POST",
     headers: otherAuth,
-    body: JSON.stringify({ slug: "smoke-golf", display_name: "Other Golf" }),
+    body: JSON.stringify({ slug: "golfing", display_name: "Other Golf" }),
   });
   const otherActivity = await res.json();
   res = await fetch(`${BASE}/api/logs`, {

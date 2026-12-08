@@ -64,9 +64,15 @@ itself; there's nothing to renew manually and no nginx involvement. Requires
 2. **Routes** — `App.tsx` dynamically registers a `<Route>` per active activity slug, mapping each slug to its component via `activityPages` in `src/pages/activities/registry.tsx`
 3. **Home cards** — `Home.tsx` renders dashboard cards from the same sorted list via `activityCards` in the same registry. Progress cards (weight, lifting) keep placement order; the "Latest Outdoor Activity" cards are re-sorted newest-first by `GET /api/logs/latest` (most recent log time per activity slug), with never-logged activities last in placement order.
 
-The `/settings` page (`src/pages/Settings.tsx`) reorders activities in the UI: it calls `PUT /api/activities/order` with the full slug list, which renumbers placements to `row=index, col=0` in a transaction (shifting rows first to dodge the `(user_id, placement_row, placement_col)` unique constraint), then refreshes `AuthContext` so navbar and cards update immediately.
+The `/settings` page (`src/pages/Settings.tsx`) manages activities through `ManageActivities` (`src/components/ManageActivities.tsx`); every change saves immediately and then refreshes `AuthContext`, so navbar, routes and cards update:
 
-This means adding a new activity requires: a row in the `activities` table (per user) and an entry in the registry. For a "session at a location" activity that is just a config object in `src/pages/activities/session/config.ts` (fields, history summary, stats, card rows); no new component. Components never hardcode an activity id: each user has their own rows, so pages and cards resolve theirs with `useActivityId(slug)` from `AuthContext`. `AuthContext` waits for the activity list before clearing `loading` (routes depend on it) and exposes `activitiesError` if it can't be loaded.
+- **Add** — `POST /api/activities {slug}`. Only slugs in `server/src/lib/activityTypes.js` are accepted (the types the frontend registry has a page for; `GET /api/activities/types` lists them), the name defaults to the type's, and the activity is placed last. A duplicate is a 409.
+- **Reorder** — `PUT /api/activities/order` with the full slug list, which renumbers placements to `row=index, col=0` in a transaction (shifting rows first to dodge the `(user_id, placement_row, placement_col)` unique constraint).
+- **Rename / hide / counts as a workout** — `PATCH /api/activities/:id` (`display_name` 1–40 chars, `is_active`, `settings.counts_as_workout`). Hidden activities keep their logs and route; they just leave the navbar and dashboard. There is no delete.
+
+Signup creates the starter activities (`STARTER_SLUGS`: weight, lifting), so a new account is not empty.
+
+This means adding a new activity type requires: an entry in the registry and in `server/src/lib/activityTypes.js` (users then add it from Settings). For a "session at a location" activity that is just a config object in `src/pages/activities/session/config.ts` (fields, history summary, stats, card rows); no new component. Components never hardcode an activity id: each user has their own rows, so pages and cards resolve theirs with `useActivityId(slug)` from `AuthContext`. `AuthContext` waits for the activity list before clearing `loading` (routes depend on it) and exposes `activitiesError` if it can't be loaded.
 
 ### Database tables
 

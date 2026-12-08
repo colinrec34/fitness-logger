@@ -128,6 +128,26 @@ export const auth = {
 // ── activities ───────────────────────────────────────────────────────────────
 export const listActivities = () => apiFetch<Activity[]>("/activities");
 
+// A kind of activity the app has a page for. `imported` types have no entry
+// form: their logs arrive from the Strava / Health Auto Export sync.
+export interface ActivityType {
+  slug: string;
+  display_name: string;
+  imported?: boolean;
+}
+
+export const listActivityTypes = () => apiFetch<ActivityType[]>("/activities/types");
+
+// Adds one of the known types, placed after the existing activities.
+export const addActivity = (slug: string) => apiFetch<Activity>("/activities", json("POST", { slug }));
+
+// Mirrors countsAsWorkout in server/src/lib/schedule.js: weight never counts
+// unless its settings say so; everything else does unless switched off.
+export function countsAsWorkout(activity: Pick<Activity, "slug" | "settings">): boolean {
+  const flag = activity.settings?.counts_as_workout;
+  return typeof flag === "boolean" ? flag : activity.slug !== "weight";
+}
+
 export const updateActivity = (
   id: string,
   patch: Partial<Pick<Activity, "display_name" | "is_active">> & { settings?: Record<string, unknown> | null }
