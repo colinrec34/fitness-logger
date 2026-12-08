@@ -12,7 +12,7 @@ async function ownsActivity(userId, activityId) {
 
 const MAX_LIMIT = 5000
 
-// GET /api/logs?activity_id=...[&from=ISO&to=ISO&order=asc|desc&limit=N]
+// GET /api/logs?activity_id=...[&from=ISO&to=ISO&order=asc|desc&limit=N&slim=1]
 // The caller's logs for one activity, oldest first by default. `from`/`to`
 // bound datetime inclusively.
 router.get('/', async (req, res, next) => {
@@ -43,6 +43,15 @@ router.get('/', async (req, res, next) => {
       orderBy: { datetime: order ?? 'asc' },
       ...(take ? { take } : {}),
     })
+    // slim=1 drops each log's GPS route (data.map), for callers that only
+    // want the numbers: a year of runs is mostly polyline otherwise.
+    if (req.query.slim === '1') {
+      return res.json(logs.map((log) => {
+        if (!log.data || typeof log.data !== 'object' || Array.isArray(log.data) || !('map' in log.data)) return log
+        const { map: _map, ...data } = log.data
+        return { ...log, data }
+      }))
+    }
     res.json(logs)
   } catch (err) {
     next(err)

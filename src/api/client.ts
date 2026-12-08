@@ -173,6 +173,8 @@ export interface LogQuery {
   to?: Date | string;
   order?: "asc" | "desc";
   limit?: number;
+  // Leave out each log's GPS route (data.map).
+  slim?: boolean;
 }
 
 const iso = (v: Date | string) => (typeof v === "string" ? v : v.toISOString());
@@ -183,6 +185,7 @@ export function listLogs<D = Record<string, unknown>>(q: LogQuery): Promise<LogR
   if (q.to) params.set("to", iso(q.to));
   if (q.order) params.set("order", q.order);
   if (q.limit) params.set("limit", String(q.limit));
+  if (q.slim) params.set("slim", "1");
   return apiFetch<LogRow<D>[]>(`/logs?${params}`);
 }
 

@@ -2,6 +2,7 @@
 // stubbed with a mutable activity list so saving the lift list round-trips.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
@@ -23,7 +24,7 @@ function renderWithQuery(ui: ReactNode) {
   return render(
     <QueryClientProvider client={client}>
       <Toaster />
-      {ui}
+      <MemoryRouter>{ui}</MemoryRouter>
     </QueryClientProvider>
   );
 }
@@ -199,20 +200,23 @@ describe("lifting page", () => {
 });
 
 describe("lifting home card", () => {
-  it("shows each lift's latest numbers, best and goal progress", async () => {
-    setup([session("a", 9, { squat: sets(235, 3) }), session("b", 2, { squat: sets(225, 5, 3) })]);
+  it("shows the latest session like any other activity card: the lifts done and their working sets", async () => {
+    setup([
+      session("a", 9, { squat: sets(235, 3), bench: sets(150, 5, 3) }),
+      session("b", 2, { squat: sets(225, 5, 3), pullups: [{ reps: 8, sets: 3 }], notes: "Felt strong" }),
+    ]);
     renderWithQuery(<LiftingHomeCard />);
-    const row = (await screen.findByText("Back Squat:")).closest("div")!;
-    expect(row.textContent).toContain("225 lbs");
-    expect(row.textContent).toContain("225 × 5 × 3");
-    // Default goal 300, 5 lb per session from the latest 225.
-    expect(row.textContent).toContain("Best 235 lbs · goal 300 → 15 sessions");
-    expect(screen.getByText("Deadlift:").closest("div")!.textContent).toContain("—");
+    expect((await screen.findByText("Back Squat:")).closest("li")!.textContent).toBe("Back Squat: 225 × 5 × 3 lbs");
+    expect(screen.getByText("Pull-ups:").closest("li")!.textContent).toBe("Pull-ups: 8 × 3 reps");
+    // Bench was only in the older session, so it isn't on the card.
+    expect(screen.queryByText("Bench Press:")).toBeNull();
+    expect(screen.getByText("“Felt strong”")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Last Lifting Session/ }).getAttribute("href")).toBe("/lifting");
   });
 
   it("shows an empty state with no sessions", async () => {
     setup([]);
     renderWithQuery(<LiftingHomeCard />);
-    expect(await screen.findByText("No logs recorded yet.")).toBeTruthy();
+    expect(await screen.findByText("No sessions logged yet.")).toBeTruthy();
   });
 });

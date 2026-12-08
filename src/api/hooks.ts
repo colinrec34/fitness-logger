@@ -6,6 +6,7 @@ import type { LocationRow, LogRow } from "./client";
 // refreshes the page, its home card, the dashboard ordering and the schedule.
 export const keys = {
   logs: (activityId: string) => ["logs", activityId, "all"] as const,
+  slimLogs: (activityId: string) => ["logs", activityId, "slim"] as const,
   latestLog: (activityId: string) => ["logs", activityId, "latest"] as const,
   latestTimes: ["logs", "latest-times"] as const,
   timeline: (fromIso: string) => ["logs", "timeline", fromIso] as const,
@@ -20,6 +21,16 @@ export function useLogs<D = Record<string, unknown>>(activityId: string) {
   return useQuery<LogRow<D>[]>({
     queryKey: keys.logs(activityId),
     queryFn: () => listLogs<D>({ activityId }),
+    enabled: !!activityId,
+  });
+}
+
+// All logs for an activity without their GPS routes: for totals and records
+// (the dashboard profile), where downloading every polyline would be waste.
+export function useSlimLogs<D = Record<string, unknown>>(activityId: string) {
+  return useQuery<LogRow<D>[]>({
+    queryKey: keys.slimLogs(activityId),
+    queryFn: () => listLogs<D>({ activityId, slim: true }),
     enabled: !!activityId,
   });
 }

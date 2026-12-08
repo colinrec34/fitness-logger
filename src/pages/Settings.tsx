@@ -25,8 +25,9 @@ export default function Settings() {
     <div className="px-4 sm:px-6 lg:px-8 max-w-screen-md mx-auto">
       <h1 className="text-2xl font-bold mb-2 text-white">⚙️ Settings</h1>
       <p className="text-gray-400 mb-6">
-        Your activities, in the order of the navbar links and the progress cards. Outdoor cards on the dashboard always
-        show the most recently logged activity first. Hiding an activity keeps its logs. Changes save as you make them.
+        Your activities, in the order of the navbar links and the profile panels on the dashboard. Dashboard activity
+        cards always show the most recently logged activity first. Hiding an activity keeps its logs. Changes save as
+        you make them.
       </p>
 
       <ManageActivities onChanged={() => setActivitiesVersion((v) => v + 1)} />

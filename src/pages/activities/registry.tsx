@@ -19,8 +19,8 @@ export const activityPages: Record<string, FC> = {
   weight: lazy(() => import("./weight/Weight")),
   lifting: lazy(() => import("./lifting/Lifting")),
 };
+// Weight has no card: it's a measurement, shown in the dashboard profile.
 export const activityCards: Record<string, FC> = {
-  weight: lazy(() => import("./weight/WeightHomeCard")),
   lifting: lazy(() => import("./lifting/LiftingHomeCard")),
 };
 
@@ -36,7 +36,3 @@ for (const config of Object.values(routeConfigs)) {
   activityPages[config.slug] = () => <RouteActivityPage config={config} />;
   activityCards[config.slug] = () => <RouteHomeCard config={config} />;
 }
-
-// Cards shown under "Your Progress" (in placement order) rather than in the
-// newest-first "Latest Outdoor Activity" grid.
-export const progressSlugs = new Set(["weight", "lifting"]);

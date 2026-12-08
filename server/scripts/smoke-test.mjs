@@ -165,6 +165,16 @@ async function main() {
   });
   const olderLog = await res.json();
   const q = (params) => fetch(`${BASE}/api/logs?activity_id=${activity.id}&${params}`, { headers: auth });
+  // slim=1 strips the GPS route but keeps the numbers.
+  res = await fetch(`${BASE}/api/logs`, {
+    method: "POST",
+    headers: auth,
+    body: JSON.stringify({ activity_id: tennis.id, datetime: "2020-01-01T00:00:00.000Z", data: { distance: 5000, map: { summary_polyline: "abc" } } }),
+  });
+  const slim = await (await fetch(`${BASE}/api/logs?activity_id=${tennis.id}&slim=1`, { headers: auth })).json();
+  const full = await (await fetch(`${BASE}/api/logs?activity_id=${tennis.id}`, { headers: auth })).json();
+  assert(slim[0].data.distance === 5000 && !("map" in slim[0].data), "slim=1 drops data.map and keeps the rest");
+  assert(full[0].data.map?.summary_polyline === "abc", "without slim the route is returned");
   res = await q("order=desc&limit=1");
   let rows = await res.json();
   assert(res.status === 200 && rows.length === 1 && rows[0].id === logs[0].id, "order=desc&limit=1 returns only the newest log");

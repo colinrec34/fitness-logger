@@ -91,6 +91,15 @@ export function installFakeApi(seed: { logs?: FakeLog[]; locations?: FakeLocatio
     if (path === "/schedule" && method === "GET") {
       return respond(200, { schedule: null, workout_activities: [] });
     }
+    if (path === "/logs/latest") {
+      // Newest log time per activity slug, like the server.
+      const newest = new Map<string, string>();
+      for (const l of logs) {
+        const slug = activities.find((a) => a.id === l.activity_id)?.slug;
+        if (slug && l.datetime > (newest.get(slug) ?? "")) newest.set(slug, l.datetime);
+      }
+      return respond(200, [...newest].map(([slug, datetime]) => ({ slug, datetime })));
+    }
     if (path === "/logs/timeline") {
       const from = url.searchParams.get("from")!;
       const slugOf = (id: string) => activities.find((a) => a.id === id)?.slug ?? id.replace(/^act-/, "");
@@ -111,6 +120,9 @@ export function installFakeApi(seed: { logs?: FakeLog[]; locations?: FakeLocatio
       rows.sort((a, b) => a.datetime.localeCompare(b.datetime));
       if (q.get("order") === "desc") rows.reverse();
       if (q.get("limit")) rows = rows.slice(0, Number(q.get("limit")));
+      if (q.get("slim") === "1") {
+        return respond(200, rows.map((l) => ({ ...l, data: Object.fromEntries(Object.entries(l.data).filter(([k]) => k !== "map")) })));
+      }
       return respond(200, rows);
     }
     if (path === "/logs" && method === "POST") {
