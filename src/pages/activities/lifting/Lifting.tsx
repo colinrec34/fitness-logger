@@ -1,13 +1,4 @@
 import { useState } from "react";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
-import type { TooltipProps } from "recharts";
 import { format } from "date-fns";
 
 import { createLocation } from "../../../api/client";
@@ -19,57 +10,44 @@ import LocationSearchInput from "../../../components/LocationSearchInput";
 import { EditingBanner, LogRowActions } from "../../../components/LogEditControls";
 import { useLogEditor } from "../../../lib/useLogEditor";
 
-import type {
-  LiftSection,
-  LiftingLogData,
-  LogRow,
-} from "./types";
+import EditLifts from "./EditLifts";
+import LiftCard from "./LiftCard";
+import LiftCharts from "./LiftCharts";
+import {
+  defaultForm,
+  formError,
+  formFromSection,
+  lastSection,
+  liftHistory,
+  liftRecords,
+  liftSection,
+  sectionToStore,
+  sessionStats,
+  unitFor,
+} from "./lifts";
+import type { LiftDef, LiftForm } from "./lifts";
+import { useLifts } from "./useLifts";
+import type { LiftingLogData, LogRow } from "./types";
+
+// Old rows may hold a lift under another key; it is rewritten under the
+// current key when the session is saved.
+const LEGACY_KEYS: Record<string, string> = { clean: "power" };
 
 export default function Lifting() {
-  const [datetime, setDatetime] = useState(currentDatetimeLocal);
-
-  // Default empty lift section
-  const emptyLiftSection = (): LiftSection => ({
-    warmup: [
-      { reps: 5, weight: 45, sets: 2 },
-      { reps: 5, weight: 0, sets: 1 },
-      { reps: 3, weight: 0, sets: 1 },
-      { reps: 2, weight: 0, sets: 1 },
-    ],
-    work: [{ reps: 5, weight: 0, sets: 3 }],
-  });
-
-  // Setting the sections of the logging pane
-  const [squat, setSquat] = useState<LiftSection>(emptyLiftSection());
-  const [bench, setBench] = useState<LiftSection>(emptyLiftSection());
-  const [deadlift, setDeadlift] = useState<LiftSection>({
-    warmup: [
-      { reps: 5, weight: 0, sets: 1 },
-      { reps: 3, weight: 0, sets: 1 },
-    ],
-    work: [{ reps: 5, weight: 0, sets: 1 }],
-  });
-  const [pullups, setPullups] = useState<{ reps: number; sets?: number }[]>([
-    { reps: 0, sets: 1 },
-  ]);
-  const [overhead, setOverhead] = useState<LiftSection>(emptyLiftSection());
-  const [clean, setClean] = useState<LiftSection>({
-    warmup: [
-      { reps: 5, weight: 0, sets: 2 },
-      { reps: 5, weight: 0, sets: 1 },
-      { reps: 3, weight: 0, sets: 1 },
-      { reps: 2, weight: 0, sets: 1 },
-    ],
-    work: [{ reps: 5, weight: 0, sets: 3 }],
-  });
-  const [notes, setNotes] = useState("");
-
   const activityId = useActivityId("lifting");
+  const { lifts, saveLifts } = useLifts();
   const logsQuery = useLogs<LiftingLogData>(activityId);
   const logs: LogRow[] = logsQuery.data ?? [];
   const locations = useLocations(activityId).data ?? [];
   const invalidateLogs = useInvalidateLogs();
   const invalidateLocations = useInvalidateLocations();
+
+  const [datetime, setDatetime] = useState(currentDatetimeLocal);
+  // Only the lifts the user has opened or changed; see formFor for the rest.
+  const [forms, setForms] = useState<Record<string, LiftForm>>({});
+  const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [editingLifts, setEditingLifts] = useState(false);
 
   // Location is optional (home workouts, older logs): "" means none.
   const [locationId, setLocationId] = useState("");
@@ -101,105 +79,82 @@ export default function Lifting() {
     }
   }
 
-  function resetForm() {
-    setSquat(emptyLiftSection());
-    setBench(emptyLiftSection());
-    setDeadlift({
-      warmup: [
-        { reps: 5, weight: 0, sets: 1 },
-        { reps: 3, weight: 0, sets: 1 },
-      ],
-      work: [{ reps: 5, weight: 0, sets: 1 }],
-    });
-    setPullups([{ reps: 0, sets: 1 }]);
-    setOverhead(emptyLiftSection());
-    setClean(emptyLiftSection());
-    setNotes("");
-    setLocationId("");
-  }
-
   // Picking a day that already has a session loads it for editing.
   const editor = useLogEditor<LogRow>({
     activityId,
     datetime,
     setDatetime,
     onLoad: (log) => {
-      const d = log.data;
-      setSquat(normalizeSets(d.squat ?? emptyLiftSection()));
-      setBench(normalizeSets(d.bench ?? emptyLiftSection()));
-      setDeadlift(normalizeSets(d.deadlift ?? { warmup: [], work: [] }));
-      setPullups(
-        d.pullups?.map((p) => ({ reps: p.reps, sets: p.sets ?? 1 })) || [{ reps: 0, sets: 1 }]
-      );
-      setOverhead(normalizeSets(d.overhead ?? emptyLiftSection()));
-      // Saved as `clean`; `power` is read too in case any old rows used it.
-      setClean(normalizeSets(d.clean ?? d.power ?? emptyLiftSection()));
-      setNotes(d.notes ?? "");
+      // The session's lifts come from the log itself (see formFor).
+      setForms({});
+      setNotes(log.data.notes ?? "");
       setLocationId(log.location_id ?? "");
     },
-    onReset: resetForm,
+    onReset: () => {
+      setForms({});
+      setNotes("");
+      setLocationId("");
+    },
   });
+  const editingId = editor.editing?.id;
 
-  // Normalize sets: ensure sets is at least 1 everywhere
-  function normalizeSets(lift: LiftSection): LiftSection {
-    return {
-      warmup: lift.warmup.map((s) => ({ ...s, sets: s.sets ?? 1 })),
-      work: lift.work.map((s) => ({ ...s, sets: s.sets ?? 1 })),
-    };
+  const lastFor = (def: LiftDef) => lastSection(logs, def, editingId);
+  // A lift the user hasn't touched shows what the session being edited holds
+  // for it, and otherwise starts (collapsed) from what they did last time.
+  function formFor(def: LiftDef): LiftForm {
+    if (forms[def.key]) return forms[def.key];
+    const stored = editor.editing && liftSection(editor.editing.data, def);
+    if (stored) return formFromSection(stored, true);
+    const last = lastFor(def);
+    return last ? formFromSection(last.section, false) : defaultForm(def);
   }
 
-  // On submit, validate and save log entry with upsert
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activityId) return;
 
+    const included = lifts.filter((def) => formFor(def).included);
+    if (included.length === 0) {
+      toast.error("Choose at least one lift to log.");
+      return;
+    }
+    const problem = included.map((def) => formError(def, formFor(def))).find(Boolean);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+
+    // Start from what the session already holds so lifts that are no longer
+    // on the page keep their data, then rewrite the lifts that are.
+    const data: LiftingLogData = { ...(editor.editing?.data ?? {}) };
+    for (const def of lifts) {
+      delete data[def.key];
+      if (LEGACY_KEYS[def.key]) delete data[LEGACY_KEYS[def.key]];
+    }
+    for (const def of included) data[def.key] = sectionToStore(def, formFor(def));
+    data.notes = notes;
+
+    // Bests before this session, to call out new records.
+    const before = logs.filter((l) => l.id !== editingId);
+    const records = included.flatMap((def) => {
+      const best = liftRecords(liftHistory(before, def)).best;
+      const section = liftSection(data, def);
+      const now = section ? sessionStats(section, def.kind).value : 0;
+      return best && now > best.value ? [`${def.name} ${now} ${unitFor(def.kind)}`] : [];
+    });
+
+    const wasEditing = !!editor.editing;
+    setSaving(true);
     try {
-      const wasEditing = !!editor.editing;
-      const validateWeights = (lift: LiftSection) => {
-        for (const set of [...lift.warmup, ...lift.work]) {
-          if (
-            set.weight === null ||
-            set.weight === undefined ||
-            isNaN(Number(set.weight))
-          ) {
-            throw new Error("Empty or invalid weight input detected");
-          }
-          if (set.reps === undefined || set.reps === null || isNaN(set.reps)) {
-            throw new Error("Empty or invalid reps input detected");
-          }
-          if (set.sets !== undefined && (set.sets < 1 || isNaN(set.sets))) {
-            throw new Error("Sets must be at least 1");
-          }
-        }
-      };
-
-      validateWeights(squat);
-      validateWeights(bench);
-      validateWeights(deadlift);
-      validateWeights(overhead);
-      validateWeights(clean);
-
-      await editor.save({
-        datetime,
-        location_id: locationId || null,
-        data: {
-          squat: normalizeSets(squat),
-          bench: normalizeSets(bench),
-          deadlift: normalizeSets(deadlift),
-          pullups: pullups.map((p) => ({
-            reps: p.reps,
-            sets: p.sets ?? 1,
-          })),
-          overhead: normalizeSets(overhead),
-          clean: normalizeSets(clean),
-          notes,
-        },
-      });
-
+      await editor.save({ datetime, location_id: locationId || null, data });
       await invalidateLogs();
-      toast.success(wasEditing ? "Lifting session updated." : "Lifting session logged.");
+      toast.success(
+        (wasEditing ? "Lifting session updated." : "Lifting session logged.") + (records.length ? ` New record: ${records.join(", ")}.` : "")
+      );
     } catch (err) {
       toast.error(errorMessage(err, "Failed to save the session."));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -214,169 +169,42 @@ export default function Lifting() {
     }
   };
 
-  // Prepare data for charts: max weight in working sets per date
-  const formatTypedData = (
-    lift: "squat" | "bench" | "deadlift" | "pullups" | "overhead" | "clean"
-  ) => {
-    return logs
-      .filter((log) => log.data[lift])
-      .map((log) => {
-        if (lift === "pullups") {
-          const sets = log.data.pullups || [];
-          const totalReps = sets.reduce(
-            (sum, set) => sum + set.reps * (set.sets ?? 1),
-            0
-          );
-
-          return {
-            date: log.datetime,
-            weight: totalReps, // treating reps as the "weight" value
-          };
-        } else {
-          const sets = log.data[lift]?.work || [];
-          const maxWeight = Math.max(
-            ...sets.map((s) => (typeof s.weight === "number" ? s.weight : 0))
-          );
-
-          return {
-            date: log.datetime,
-            weight: maxWeight,
-            lift: lift,
-          };
-        }
+  const summary = (log: LogRow) =>
+    lifts
+      .flatMap((def) => {
+        const section = liftSection(log.data, def);
+        return section ? [`${def.name}: ${sessionStats(section, def.kind).value} ${unitFor(def.kind)}`] : [];
       })
-      .filter((entry) => entry.weight > 0)
-      .sort((a, b) => a.date.localeCompare(b.date));
-  };
-
-  // Helper function to render a LiftSection input form with sets
-  function renderLiftSection(
-    section: LiftSection,
-    setSection: React.Dispatch<React.SetStateAction<LiftSection>>,
-    allowEmptyWeights = false
-  ) {
-    function updateSet(
-      type: "warmup" | "work",
-      index: number,
-      field: "reps" | "weight" | "sets",
-      value: number | ""
-    ) {
-      const updated = { ...section };
-      updated[type][index] = {
-        ...updated[type][index],
-        [field]: value,
-      };
-      setSection(updated);
-    }
-
-    return (
-      <div className="flex flex-col justify-between h-full">
-        <div>
-          <h3 className="font-semibold mb-1">Warm-up Sets</h3>
-          <div className="flex gap-2 mb-1 font-semibold text-sm">
-            <div className="w-full">Reps</div>
-            <div className="w-full">Weight</div>
-            <div className="w-full">Sets</div>
-          </div>
-          {section.warmup.map((set, i) => (
-            <div key={"warmup" + i} className="flex gap-2 mb-2 items-center">
-              <input
-                type="number"
-                min={0}
-                value={set.reps}
-                onChange={(e) =>
-                  updateSet("warmup", i, "reps", Number(e.target.value))
-                }
-                className="w-full p-1 border rounded"
-              />
-              <input
-                type="number"
-                min={0}
-                value={set.weight}
-                onChange={(e) => {
-                  const val =
-                    e.target.value === "" ? "" : Number(e.target.value);
-                  updateSet("warmup", i, "weight", val);
-                }}
-                className="w-full p-1 border rounded"
-                placeholder={allowEmptyWeights ? "Optional" : ""}
-              />
-              <input
-                type="number"
-                min={1}
-                value={set.sets ?? 1}
-                onChange={(e) =>
-                  updateSet("warmup", i, "sets", Number(e.target.value))
-                }
-                className="w-full p-1 border rounded"
-                title="Number of repeated sets"
-              />
-            </div>
-          ))}
-
-          <h3 className="font-semibold mb-1 mt-4">Working Sets</h3>
-          <div className="flex gap-2 mb-1 font-semibold text-sm">
-            <div className="w-full">Reps</div>
-            <div className="w-full">Weight</div>
-            <div className="w-full">Sets</div>
-          </div>
-          {section.work.map((set, i) => (
-            <div key={"work" + i} className="flex gap-2 mb-2 items-center">
-              <input
-                type="number"
-                min={0}
-                value={set.reps}
-                onChange={(e) =>
-                  updateSet("work", i, "reps", Number(e.target.value))
-                }
-                className="w-full p-1 border rounded"
-              />
-              <input
-                type="number"
-                min={0}
-                value={set.weight}
-                onChange={(e) => {
-                  const val =
-                    e.target.value === "" ? "" : Number(e.target.value);
-                  updateSet("work", i, "weight", val);
-                }}
-                className="w-full p-1 border rounded"
-                placeholder={allowEmptyWeights ? "Optional" : ""}
-              />
-              <input
-                type="number"
-                min={1}
-                value={set.sets ?? 1}
-                onChange={(e) =>
-                  updateSet("work", i, "sets", Number(e.target.value))
-                }
-                className="w-full p-1 border rounded"
-                title="Number of repeated sets"
-              />
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
+      .join(" · ");
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-8">
-      {/* LEFT COLUMN: Full Logging Form */}
+      {/* LEFT COLUMN: entry form and history */}
       <div>
-        <h1 className="text-3xl font-bold mb-4">Log Lifting Session</h1>
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <h1 className="text-3xl font-bold">Log Lifting Session</h1>
+          {!editingLifts && (
+            <button type="button" onClick={() => setEditingLifts(true)} className="text-sm text-blue-400 hover:underline shrink-0">
+              Edit lifts
+            </button>
+          )}
+        </div>
+
+        {editingLifts && (
+          <div className="mb-6">
+            <EditLifts lifts={lifts} onSave={saveLifts} onClose={() => setEditingLifts(false)} />
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-6">
           {editor.editing && (
-            <EditingBanner
-              datetime={editor.editing.datetime}
-              onNew={editor.startNew}
-              onDelete={() => handleDelete(editor.editing!)}
-            />
+            <EditingBanner datetime={editor.editing.datetime} onNew={editor.startNew} onDelete={() => handleDelete(editor.editing!)} />
           )}
           <input
             type="datetime-local"
             value={datetime}
             onChange={(e) => setDatetime(e.target.value)}
+            aria-label="Date and time"
             className="p-2 border"
             required
           />
@@ -384,11 +212,7 @@ export default function Lifting() {
           {/* LOCATION (optional) */}
           <div className="p-4 border rounded shadow bg-slate-800">
             <label className="block font-semibold mb-1">Location</label>
-            <select
-              className="w-full p-2 border rounded bg-slate-900"
-              value={locationId}
-              onChange={(e) => setLocationId(e.target.value)}
-            >
+            <select className="w-full p-2 border rounded bg-slate-900" value={locationId} onChange={(e) => setLocationId(e.target.value)}>
               <option value="">No location</option>
               {locations.map((loc) => (
                 <option key={loc.id} value={loc.id}>
@@ -397,11 +221,7 @@ export default function Lifting() {
               ))}
             </select>
 
-            <button
-              type="button"
-              className="mt-2 text-blue-400"
-              onClick={() => setShowAddLocation((prev) => !prev)}
-            >
+            <button type="button" className="mt-2 text-blue-400" onClick={() => setShowAddLocation((prev) => !prev)}>
               {showAddLocation ? "Cancel" : "+ Add new location"}
             </button>
 
@@ -425,98 +245,25 @@ export default function Lifting() {
                     📍 {newLat}, {newLon}
                   </p>
                 )}
-                <button
-                  type="button"
-                  onClick={addNewLocation}
-                  className="bg-blue-500 px-3 py-1 rounded text-white w-full"
-                >
+                <button type="button" onClick={addNewLocation} className="bg-blue-500 px-3 py-1 rounded text-white w-full">
                   Add New Location
                 </button>
               </div>
             )}
           </div>
 
-          {/* ROW 1 */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Back Squat */}
-            <div className="p-4 border rounded shadow bg-slate-800 h-full flex flex-col justify-between">
-              <h2 className="text-xl font-semibold mb-2">Back Squat</h2>
-              {renderLiftSection(squat, setSquat)}
-            </div>
-
-            {/* Bench Press */}
-            <div className="p-4 border rounded shadow bg-slate-800 h-full flex flex-col justify-between">
-              <h2 className="text-xl font-semibold mb-2">Bench Press</h2>
-              {renderLiftSection(bench, setBench)}
-            </div>
-
-            {/* Deadlift */}
-            <div className="p-4 border rounded shadow bg-slate-800">
-              <h2 className="text-xl font-semibold mb-2">Deadlift</h2>
-              {renderLiftSection(deadlift, setDeadlift)}
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+            {lifts.map((def) => (
+              <LiftCard
+                key={def.key}
+                def={def}
+                form={formFor(def)}
+                last={lastFor(def)}
+                onChange={(form) => setForms((prev) => ({ ...prev, [def.key]: form }))}
+              />
+            ))}
           </div>
 
-          {/* ROW 2 */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Pull-ups */}
-            <div className="p-4 border rounded shadow bg-slate-800">
-              <h2 className="text-xl font-semibold mb-2">
-                Pull-ups (between sets)
-              </h2>
-              <div className="flex gap-4 mb-4 items-center">
-                <div>
-                  <label className="block text-sm mb-1"># of Sets</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={pullups.length}
-                    onChange={(e) => {
-                      const count = Number(e.target.value);
-                      const reps = pullups[0]?.reps || 0;
-                      const sets = pullups[0]?.sets ?? 1;
-                      setPullups(
-                        Array.from({ length: count }, () => ({ reps, sets }))
-                      );
-                    }}
-                    className="p-1 border w-full"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm mb-1">Reps per Set</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={pullups[0]?.reps || 0}
-                    onChange={(e) => {
-                      const reps = Number(e.target.value);
-                      setPullups(
-                        pullups.map(() => ({
-                          reps,
-                          sets: pullups[0]?.sets ?? 1,
-                        }))
-                      );
-                    }}
-                    className="p-1 border w-full"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Overhead Press */}
-            <div className="p-4 border rounded shadow bg-slate-800 h-full flex flex-col justify-between">
-              <h2 className="text-xl font-semibold mb-2">Overhead Press</h2>
-              {renderLiftSection(overhead, setOverhead)}
-            </div>
-
-            {/* Power Clean */}
-            <div className="p-4 border rounded shadow bg-slate-800 h-full flex flex-col justify-between">
-              <h2 className="text-xl font-semibold mb-2">Power Clean</h2>
-              {renderLiftSection(clean, setClean)}
-            </div>
-          </div>
-
-          {/* ROW 3 */}
           <div className="p-4 border rounded shadow bg-slate-800">
             <label className="block font-semibold mb-1">Notes</label>
             <textarea
@@ -530,16 +277,16 @@ export default function Lifting() {
 
           <button
             type="submit"
-            className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded font-semibold"
+            disabled={saving}
+            className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-6 py-3 rounded font-semibold"
           >
-            Save Log
+            {saving ? "Saving..." : editor.editing ? "Update Session" : "Save Session"}
           </button>
         </form>
+
         {/* Session History */}
-        <div className="bg-slate-800 rounded-xl p-4 max-h-[800px] overflow-y-auto shadow-md">
-          <h2 className="text-xl font-semibold mb-2">
-            Lifting Session History
-          </h2>
+        <div className="bg-slate-800 rounded-xl p-4 mt-6 max-h-[800px] overflow-y-auto shadow-md">
+          <h2 className="text-xl font-semibold mb-2">Lifting Session History</h2>
           {logsQuery.isPending ? (
             <p className="italic text-gray-400">Loading sessions...</p>
           ) : logsQuery.isError ? (
@@ -550,191 +297,31 @@ export default function Lifting() {
             <ul className="space-y-4">
               {logs
                 .slice()
-                .sort((a, b) => b.datetime.localeCompare(a.datetime)) // Reverse chronological
-                .map((log) => (
-                  <li key={log.id} className="border-b border-slate-600 pb-2">
-                    <div className="font-semibold text-white">
-                      {format(new Date(log.datetime), "MMMM d, yyyy")}
-                      {log.location_id &&
-                        locations.find((l) => l.id === log.location_id) &&
-                        `: ${locations.find((l) => l.id === log.location_id)!.name}`}
-                    </div>
-                    <div className="text-sm text-gray-300">
-                      {[
-                        (log.data.squat?.work?.[0]?.weight ?? 0) > 0 &&
-                          `Squat: ${log.data.squat?.work[0].weight} lbs`,
-                        (log.data.bench?.work?.[0]?.weight ?? 0) > 0 &&
-                          `Bench Press: ${log.data.bench?.work[0].weight} lbs`,
-                        (log.data.deadlift?.work?.[0]?.weight ?? 0) > 0 &&
-                          `Deadlift: ${log.data.deadlift?.work[0].weight} lbs`,
-                        (() => {
-                          const pullup = log.data.pullups?.[0];
-                          const sets = log.data.pullups?.length ?? 1;
-                          if ((pullup?.reps ?? 0) > 0) {
-                            return `Pullups: ${(pullup?.reps ?? 0) * sets} reps`;
-                          }
-                          return null;
-                        })(),
-                        (log.data.overhead?.work?.[0]?.weight ?? 0) > 0 &&
-                          `Overhead: ${log.data.overhead?.work[0].weight} lbs`,
-                        (log.data.clean?.work?.[0]?.weight ?? 0) > 0 &&
-                          `Power Clean: ${log.data.clean?.work[0].weight} lbs`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-
-                    {log.data.notes && (
-                      <div className="text-sm text-gray-400 mt-1 italic">
-                        {log.data.notes}
+                .sort((a, b) => b.datetime.localeCompare(a.datetime))
+                .map((log) => {
+                  const place = locations.find((l) => l.id === log.location_id)?.name;
+                  return (
+                    <li key={log.id} className="border-b border-slate-600 pb-2">
+                      <div className="font-semibold text-white">
+                        {format(new Date(log.datetime), "MMMM d, yyyy")}
+                        {place && `: ${place}`}
                       </div>
-                    )}
-                    <LogRowActions onEdit={() => editor.startEdit(log)} onDelete={() => handleDelete(log)} />
-                  </li>
-                ))}
+                      <div className="text-sm text-gray-300">{summary(log)}</div>
+                      {log.data.notes && <div className="text-sm text-gray-400 mt-1 italic">{log.data.notes}</div>}
+                      <LogRowActions onEdit={() => editor.startEdit(log)} onDelete={() => handleDelete(log)} />
+                    </li>
+                  );
+                })}
             </ul>
           )}
         </div>
       </div>
-      {/* RIGHT COLUMN: Charts */}
-      <div className="space-y-8">
-        <h1 className="text-3xl font-bold mb-6">Performance Charts</h1>
 
-        <div className="bg-slate-800 p-4 rounded-lg shadow-md">
-          <ChartSection
-            title="Squat"
-            data={formatTypedData("squat")}
-            dataKey="weight"
-            color="#4ade80"
-            lift="squat"
-          />
-        </div>
-
-        <div className="bg-slate-800 p-4 rounded-lg shadow-md">
-          <ChartSection
-            title={`Bench Press`}
-            data={formatTypedData("bench")}
-            dataKey="weight"
-            color="#60a5fa"
-            lift="bench"
-          />
-        </div>
-
-        <div className="bg-slate-800 p-4 rounded-lg shadow-md">
-          <ChartSection
-            title={`Deadlift`}
-            data={formatTypedData("deadlift")}
-            dataKey="weight"
-            color="#f87171"
-            lift="deadlift"
-          />
-        </div>
-
-        <div className="bg-slate-800 p-4 rounded-lg shadow-md">
-          <ChartSection
-            title="Pullups"
-            data={formatTypedData("pullups")}
-            dataKey="weight"
-            color="#4ade80"
-            lift="pullups"
-          />
-        </div>
-
-        <div className="bg-slate-800 p-4 rounded-lg shadow-md">
-          <ChartSection
-            title={`Overhead Press`}
-            data={formatTypedData("overhead")}
-            dataKey="weight"
-            color="#60a5fa"
-            lift="overhead"
-          />
-        </div>
-
-        <div className="bg-slate-800 p-4 rounded-lg shadow-md">
-          <ChartSection
-            title={`Power Clean`}
-            data={formatTypedData("clean")}
-            dataKey="weight"
-            color="#f87171"
-            lift="clean"
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ChartSection({
-  title,
-  data,
-  dataKey,
-  color,
-  lift,
-}: {
-  title: string;
-  data: { date: string; weight: number }[];
-  dataKey: string;
-  color: string;
-  lift: string;
-}) {
-  if (!data.length) {
-    return (
+      {/* RIGHT COLUMN: charts */}
       <div>
-        <h2 className="text-2xl font-semibold mb-2">{title}</h2>
-        <p className="italic text-gray-400">No data available</p>
+        <h1 className="text-3xl font-bold mb-6">Performance Charts</h1>
+        <LiftCharts lifts={lifts} logs={logs} />
       </div>
-    );
-  }
-  return (
-    <div>
-      <h2 className="text-2xl font-semibold mb-2">{title}</h2>
-      <ResponsiveContainer width="100%" height={250}>
-        <LineChart data={data}>
-          <XAxis
-            dataKey="date"
-            tickFormatter={(str) => new Date(str).toLocaleDateString()}
-          />
-          <YAxis />
-          <Tooltip content={<CustomTooltip lift={lift} />} />
-
-          <Line
-            type="monotone"
-            dataKey={dataKey}
-            stroke={color}
-            strokeWidth={3}
-            dot={{ r: 3 }}
-            activeDot={{ r: 6 }}
-          />
-        </LineChart>
-      </ResponsiveContainer>
     </div>
   );
 }
-
-const CustomTooltip = ({
-  active,
-  payload,
-  label,
-  lift,
-}: TooltipProps<number, string> & { lift: string }) => {
-  if (active && payload && payload.length) {
-    const isPullups = lift === "pullups";
-    return (
-      <div className="bg-slate-700 text-white p-2 rounded shadow-md text-sm">
-        <div className="font-semibold">
-          {new Date(label).toLocaleDateString(undefined, {
-            weekday: "short",
-            year: "numeric",
-            month: "short",
-            day: "numeric",
-          })}
-        </div>
-        <div>
-          {payload[0].value} {isPullups ? "pullups" : "lbs"}
-        </div>
-      </div>
-    );
-  }
-
-  return null;
-};

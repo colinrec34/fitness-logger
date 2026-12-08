@@ -1,7 +1,9 @@
+import type { LogRow as ApiLogRow } from "../../../api/client";
+
 export interface SetEntry {
   reps: number;
-  weight?: number; // optional for bodyweight exercises
-  sets?: number; // optional, default 1 if missing
+  weight?: number; // absent for bodyweight lifts
+  sets?: number; // repeats of this row; 1 if missing
 }
 
 export interface LiftSection {
@@ -9,17 +11,13 @@ export interface LiftSection {
   work: SetEntry[];
 }
 
+// A lifting log's `data`: one entry per lift done that session, keyed by the
+// lift's key (see lifts.ts), plus notes. A weighted lift is a LiftSection; a
+// bodyweight lift is a bare list of { reps, sets } rows. A lift that wasn't
+// done is simply absent (older logs may hold it with zero weights instead).
 export interface LiftingLogData {
-  squat?: LiftSection;
-  bench?: LiftSection;
-  overhead?: LiftSection;
-  deadlift?: LiftSection;
-  clean?: LiftSection;
-  power?: LiftSection; // legacy key for clean, read-only
-  pullups?: { reps: number; sets?: number }[];
   notes?: string;
+  [liftKey: string]: LiftSection | SetEntry[] | string | undefined;
 }
-
-import type { LogRow as ApiLogRow } from "../../../api/client";
 
 export type LogRow = ApiLogRow<LiftingLogData>;

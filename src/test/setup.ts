@@ -9,3 +9,11 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
 });
+
+// recharts' ResponsiveContainer needs this; with no layout it renders nothing.
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+vi.stubGlobal("ResizeObserver", ResizeObserverStub);

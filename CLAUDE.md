@@ -94,7 +94,11 @@ This means adding a new activity type requires: an entry in the registry and in 
 
 **Golf** (`golfing/Golfing.tsx`) is the session page plus a `SessionExtension`: courses store holes/pars in `locations.data`, and a round can be scored per hole (`golfing/scorecard.ts`), with the total score mirroring the scorecard. Use the same extension points (`renderField`, `locationPanel`, `newLocationExtra`, `buildData`, `onLoad`/`onReset`) for any other activity that needs more than fields.
 
-**Weight and lifting** have their own pages. Weight is a simple time-series chart. Lifting is the most complex page: six lifts (squat, bench, deadlift, pullups, overhead press, power clean) each with warmup and working sets (reps × weight × sets), with per-lift line charts using recharts and an optional location.
+**Weight** is a simple form plus a time-series chart.
+
+**Lifting** (`lifting/`) has its own page. The lift list is per user: `lifting/lifts.ts` holds `DEFAULT_LIFTS` (squat, bench, deadlift, pull-ups, overhead press, power clean) and `liftsFromSettings`, which reads `settings.lifts` (`{key, name, kind: "weighted" | "bodyweight", goal?}`) on the lifting activity; `useLifts()` exposes it and `EditLifts` edits it. A log's `data` has one entry per lift *done that session*, under the lift's `key`: a weighted lift is `{warmup, work}` of `{reps, weight, sets}` rows, a bodyweight lift is a bare list of `{reps, sets}`; a skipped lift is absent. Custom lifts get `x_`-prefixed keys, and a key never changes once logs exist (the name can). Always read a lift through `liftSection(data, def)`: it handles older rows (zero-filled lifts that weren't done, `power` for clean, pull-ups stored one row per set).
+
+In the form (`LiftCard`), each lift starts collapsed showing the last session's working sets; "Log" opens it prefilled with them, and rows can be added or removed. `Lifting.tsx` keeps only the lifts the user touched in state; the rest are derived (`formFor`) from the session being edited or the last session. Saving starts from the edited log's data so lifts no longer on the page keep theirs. `LiftCharts` shows per-lift history with records and an Epley estimated 1RM (`estimateOneRepMax`, sets of 12 reps or fewer).
 
 Feedback to the user goes through `toast.success` / `toast.error` (`src/lib/toast.ts`, rendered by `<Toaster />` in `App.tsx`), not `alert()`. Deletes still use `window.confirm`.
 
