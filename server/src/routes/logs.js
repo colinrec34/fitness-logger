@@ -48,6 +48,20 @@ router.get('/latest', async (req, res, next) => {
   }
 })
 
+// A location may only be attached if it is the caller's own. Returns an error
+// string, or null when location_id is absent/valid.
+async function locationError(userId, locationId) {
+  if (locationId === undefined || locationId === null) return null
+  if (typeof locationId !== 'string') return 'location_id must be a string'
+  const found = await prisma.location.findFirst({ where: { id: locationId, user_id: userId } })
+  return found ? null : 'Location not found'
+}
+
+function parseDatetime(value) {
+  const when = new Date(value)
+  return Number.isNaN(when.getTime()) ? null : when
+}
+
 // Upsert a log (matches the client's upsert on the (activity_id, datetime) key).
 router.post('/', async (req, res, next) => {
   try {
@@ -55,10 +69,13 @@ router.post('/', async (req, res, next) => {
     if (!activity_id || !datetime || data === undefined) {
       return res.status(400).json({ error: 'activity_id, datetime and data required' })
     }
+    const when = parseDatetime(datetime)
+    if (!when) return res.status(400).json({ error: 'datetime is not a valid date' })
     if (!(await ownsActivity(req.userId, activity_id))) {
       return res.status(404).json({ error: 'Activity not found' })
     }
-    const when = new Date(datetime)
+    const locErr = await locationError(req.userId, location_id)
+    if (locErr) return res.status(400).json({ error: locErr })
     const log = await prisma.log.upsert({
       where: { activity_id_datetime: { activity_id, datetime: when } },
       update: { data, location_id: location_id ?? null },
@@ -66,6 +83,38 @@ router.post('/', async (req, res, next) => {
     })
     res.json(log)
   } catch (err) {
+    next(err)
+  }
+})
+
+// Edit one log in place. Any of datetime, data, location_id may be sent;
+// omitted fields are left alone (location_id: null clears it).
+router.patch('/:id', async (req, res, next) => {
+  try {
+    const existing = await prisma.log.findFirst({ where: { id: req.params.id, user_id: req.userId } })
+    if (!existing) return res.status(404).json({ error: 'Log not found' })
+    const { datetime, data, location_id } = req.body
+    const update = {}
+    if (datetime !== undefined) {
+      const when = parseDatetime(datetime)
+      if (!when) return res.status(400).json({ error: 'datetime is not a valid date' })
+      update.datetime = when
+    }
+    if (data !== undefined) {
+      if (data === null) return res.status(400).json({ error: 'data cannot be null' })
+      update.data = data
+    }
+    if (location_id !== undefined) {
+      const locErr = await locationError(req.userId, location_id)
+      if (locErr) return res.status(400).json({ error: locErr })
+      update.location_id = location_id
+    }
+    const log = await prisma.log.update({ where: { id: existing.id }, data: update })
+    res.json(log)
+  } catch (err) {
+    if (err?.code === 'P2002') {
+      return res.status(409).json({ error: 'Another entry for this activity already exists at that exact time' })
+    }
     next(err)
   }
 })

@@ -3,7 +3,7 @@ import type { LatLngExpression } from "leaflet";
 import { format } from "date-fns";
 import { MapContainer, TileLayer, Marker, Tooltip } from "react-leaflet";
 import { supabase } from "../../../api/supabaseClient";
-import { useAuth } from "../../../context/AuthContext";
+import { useAuth, useActivityId } from "../../../context/AuthContext";
 import { currentDatetimeLocal } from "../../../lib/datetimeLocal";
 import {
   groupLogsByLocation,
@@ -11,61 +11,16 @@ import {
 } from "../../../lib/locationUtils";
 import StatisticsSection from "../../../components/StatisticsSection";
 import LocationSearchInput from "../../../components/LocationSearchInput";
+import { EditingBanner, LogRowActions } from "../../../components/LogEditControls";
+import { useLogEditor } from "../../../lib/useLogEditor";
 import {
   filterLogsByRange,
   type TimeRange,
 } from "../../../components/TimeRangeFilter";
-import { haversineMeters, metersToYards } from "../../../lib/geo";
 
-const ACTIVITY_ID = "8b6b6cf4-9cec-43db-926a-cce49dab38ff";
+import type { LocationRow, LogRow } from "./types";
 
-import type { ActivityRow, LocationRow, LogRow, ShotPoint } from "./types";
 
-const DEFAULT_CLUBS = [
-  "Driver",
-  "3-Wood",
-  "5-Wood",
-  "Hybrid",
-  "3-Iron",
-  "4-Iron",
-  "5-Iron",
-  "6-Iron",
-  "7-Iron",
-  "8-Iron",
-  "9-Iron",
-  "PW",
-  "SW",
-  "Putter",
-];
-
-const ROUND_DRAFT_KEY = "golf_round_draft_v1";
-
-interface RoundDraft {
-  locationId: string;
-  holes: number;
-  pars: number[];
-  holeScores: number[];
-  shots: ShotPoint[][];
-  currentHole: number;
-  players: number;
-  notes: string;
-  startedAt: string;
-}
-
-function loadRoundDraft(): RoundDraft | null {
-  try {
-    const raw = localStorage.getItem(ROUND_DRAFT_KEY);
-    return raw ? (JSON.parse(raw) as RoundDraft) : null;
-  } catch {
-    return null;
-  }
-}
-function saveRoundDraft(draft: RoundDraft) {
-  localStorage.setItem(ROUND_DRAFT_KEY, JSON.stringify(draft));
-}
-function clearRoundDraft() {
-  localStorage.removeItem(ROUND_DRAFT_KEY);
-}
 
 function resizePars(pars: number[], holes: number): number[] {
   const next = pars.slice(0, holes);
@@ -73,23 +28,6 @@ function resizePars(pars: number[], holes: number): number[] {
   return next;
 }
 
-// Rough guess at the next club based on shot count so far and the hole's
-// par: tee club, then (for par 4+) one mid-range approach, then wedge(s)
-// closing in on the green, then putter for the last stroke. Always
-// overridable in the dropdown before "Mark Shot" is pressed.
-function suggestClub(par: number, shotsTakenOnHole: number, clubs: string[]): string {
-  const pick = (candidates: string[]) =>
-    candidates.find((c) => clubs.includes(c)) ?? clubs[0] ?? "";
-
-  const lastIdx = Math.max(par - 1, 0);
-  const idx = shotsTakenOnHole;
-
-  if (idx >= lastIdx) return pick(["Putter"]);
-  if (idx === lastIdx - 1) return pick(["SW", "PW", "Wedge"]);
-  if (idx === 0) return par <= 3 ? pick(["6-Iron", "5-Iron", "7-Iron"]) : pick(["Driver"]);
-  if (idx === 1 && par >= 4) return pick(["Hybrid", "3-Wood", "5-Wood"]);
-  return pick(["SW", "PW", "Wedge"]);
-}
 
 function ParsGrid({
   pars,
@@ -132,7 +70,7 @@ function resizeScores(scores: number[], pars: number[]): number[] {
 
 export default function Golfing() {
   const { user } = useAuth();
-  const [mode, setMode] = useState<"log" | "round">("log");
+  const activityId = useActivityId("golfing");
   const [showAddLocation, setShowAddLocation] = useState(false);
   const [range, setRange] = useState<TimeRange>("Max");
   const [datetime, setDatetime] = useState(currentDatetimeLocal);
@@ -150,27 +88,11 @@ export default function Golfing() {
   const [logPars, setLogPars] = useState<number[]>(Array(18).fill(4));
   const [logHoleScores, setLogHoleScores] = useState<number[]>(Array(18).fill(4));
 
-  const [clubs, setClubs] = useState<string[]>(DEFAULT_CLUBS);
-  const [showClubs, setShowClubs] = useState(false);
-  const [editClubs, setEditClubs] = useState<string[]>(DEFAULT_CLUBS);
-  const [newClubName, setNewClubName] = useState("");
 
   const [showEditCourse, setShowEditCourse] = useState(false);
   const [editHoles, setEditHoles] = useState(18);
   const [editPars, setEditPars] = useState<number[]>(Array(18).fill(4));
 
-  const [roundActive, setRoundActive] = useState(false);
-  const [roundLocationId, setRoundLocationId] = useState("");
-  const [roundHoles, setRoundHoles] = useState(0);
-  const [roundPars, setRoundPars] = useState<number[]>([]);
-  const [holeScores, setHoleScores] = useState<number[]>([]);
-  const [roundShots, setRoundShots] = useState<ShotPoint[][]>([]);
-  const [selectedClub, setSelectedClub] = useState("");
-  const [currentHole, setCurrentHole] = useState(0);
-  const [roundPlayers, setRoundPlayers] = useState(2);
-  const [roundNotes, setRoundNotes] = useState("");
-  const [roundStartedAt, setRoundStartedAt] = useState<string | null>(null);
-  const [pendingDraft, setPendingDraft] = useState<RoundDraft | null>(null);
 
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const cardRefs = useRef<Record<string, HTMLLIElement | null>>({});
@@ -194,11 +116,8 @@ export default function Golfing() {
     notes: "",
   });
 
-  const selectedLocation = locations.find((l) => l.name === form.location);
+  const selectedLocation = locations.find((l) => l.id === form.location);
 
-  useEffect(() => {
-    setPendingDraft(loadRoundDraft());
-  }, []);
 
   function openScorecard() {
     const holes = form.holes || selectedLocation?.data?.holes || 18;
@@ -231,211 +150,13 @@ export default function Golfing() {
   }, [logHoleScores, showScorecard]);
 
   useEffect(() => {
-    const loc = locations.find((l) => l.name === form.location);
+    const loc = locations.find((l) => l.id === form.location);
     if (!loc?.data?.holes || form.holes) return;
     setForm((f) => (f.holes ? f : { ...f, holes: loc.data!.holes! }));
     // Only re-run when the course changes, not on every holes edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.location, locations]);
 
-  useEffect(() => {
-    if (!roundActive || !roundStartedAt) return;
-    saveRoundDraft({
-      locationId: roundLocationId,
-      holes: roundHoles,
-      pars: roundPars,
-      holeScores,
-      shots: roundShots,
-      currentHole,
-      players: roundPlayers,
-      notes: roundNotes,
-      startedAt: roundStartedAt,
-    });
-  }, [
-    roundActive,
-    roundLocationId,
-    roundHoles,
-    roundPars,
-    holeScores,
-    roundShots,
-    currentHole,
-    roundPlayers,
-    roundNotes,
-    roundStartedAt,
-  ]);
-
-  useEffect(() => {
-    if (!roundActive) return;
-    const par = roundPars[currentHole];
-    if (!par) return;
-    const shotsSoFar = roundShots[currentHole]?.length ?? 0;
-    setSelectedClub(suggestClub(par, shotsSoFar, clubs));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roundActive, currentHole, roundShots[currentHole]?.length, roundPars[currentHole], clubs]);
-
-  function resumeDraft() {
-    if (!pendingDraft) return;
-    setRoundLocationId(pendingDraft.locationId);
-    setRoundHoles(pendingDraft.holes);
-    setRoundPars(pendingDraft.pars);
-    setHoleScores(pendingDraft.holeScores);
-    setRoundShots(
-      pendingDraft.shots ?? Array.from({ length: pendingDraft.holes }, () => [])
-    );
-    setCurrentHole(pendingDraft.currentHole);
-    setRoundPlayers(pendingDraft.players);
-    setRoundNotes(pendingDraft.notes);
-    setRoundStartedAt(pendingDraft.startedAt);
-    setRoundActive(true);
-    setMode("round");
-    setPendingDraft(null);
-  }
-
-  function discardDraft() {
-    clearRoundDraft();
-    setPendingDraft(null);
-  }
-
-  function startRound() {
-    const loc = selectedLocation;
-    const holes = loc?.data?.holes;
-    if (!loc || !holes) {
-      alert('Pick a course with hole info saved first (use "Edit course info" above).');
-      return;
-    }
-    const pars =
-      loc.data?.pars?.length === holes ? loc.data.pars : Array(holes).fill(4);
-    setRoundLocationId(loc.id);
-    setRoundHoles(holes);
-    setRoundPars(pars);
-    setHoleScores(pars.slice());
-    setRoundShots(Array.from({ length: holes }, () => []));
-    setCurrentHole(0);
-    setRoundPlayers(form.players || 2);
-    setRoundNotes("");
-    setRoundStartedAt(new Date().toISOString());
-    setRoundActive(true);
-  }
-
-  function adjustStroke(delta: number) {
-    setHoleScores((prev) => {
-      const next = [...prev];
-      next[currentHole] = Math.max(1, (next[currentHole] ?? 4) + delta);
-      return next;
-    });
-  }
-
-  function markShot() {
-    if (!navigator.geolocation) {
-      alert("Location isn't available on this device/browser.");
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const shot: ShotPoint = {
-          lat: pos.coords.latitude,
-          lon: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-          club: selectedClub || undefined,
-          takenAt: new Date().toISOString(),
-        };
-        setRoundShots((prev) => {
-          const next = prev.map((h) => [...h]);
-          next[currentHole] = [...(next[currentHole] ?? []), shot];
-          return next;
-        });
-      },
-      (err) => alert(`Couldn't get location: ${err.message}`),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
-  }
-
-  function markPenaltyDrop() {
-    adjustStroke(1);
-    if (!navigator.geolocation) {
-      alert("Penalty stroke added. Location isn't available on this device/browser, so the drop spot wasn't recorded.");
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const shot: ShotPoint = {
-          lat: pos.coords.latitude,
-          lon: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-          penalty: true,
-          takenAt: new Date().toISOString(),
-        };
-        setRoundShots((prev) => {
-          const next = prev.map((h) => [...h]);
-          next[currentHole] = [...(next[currentHole] ?? []), shot];
-          return next;
-        });
-      },
-      (err) => alert(`Penalty stroke added, but couldn't get the drop location: ${err.message}`),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
-  }
-
-  function deleteShot(index: number) {
-    const removed = roundShots[currentHole]?.[index];
-    setRoundShots((prev) => {
-      const next = prev.map((h) => [...h]);
-      next[currentHole] = next[currentHole].filter((_, i) => i !== index);
-      return next;
-    });
-    if (removed?.penalty) adjustStroke(-1);
-  }
-
-  async function finishRound() {
-    if (!user || !roundStartedAt) return;
-    const totalScore = holeScores.reduce((a, b) => a + b, 0);
-    const payload = {
-      user_id: user.id,
-      activity_id: ACTIVITY_ID,
-      datetime: roundStartedAt,
-      location_id: roundLocationId,
-      data: {
-        holes: roundHoles,
-        score: totalScore,
-        players: roundPlayers,
-        notes: roundNotes,
-        holeScores: holeScores.map((strokes, i) => ({
-          hole: i + 1,
-          par: roundPars[i],
-          strokes,
-          shots: roundShots[i]?.length ? roundShots[i] : undefined,
-        })),
-      },
-    };
-
-    try {
-      const { error } = await supabase
-        .from("logs")
-        .upsert(payload, { onConflict: "activity_id,datetime" });
-      if (error) throw error;
-
-      clearRoundDraft();
-      setRoundActive(false);
-      setRoundStartedAt(null);
-      setRoundShots([]);
-
-      const totalPar = roundPars.reduce((a, b) => a + b, 0);
-      const diff = totalScore - totalPar;
-      alert(`Round saved! Score: ${totalScore} (${diff >= 0 ? "+" : ""}${diff})`);
-
-      const { data: updatedLogs, error: fetchError } = await supabase
-        .from("logs")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("activity_id", ACTIVITY_ID)
-        .order("datetime", { ascending: true });
-      if (!fetchError && updatedLogs) setLogs(updatedLogs);
-      setMode("log");
-    } catch (err) {
-      console.error("Failed to save round:", err);
-      alert(err instanceof Error ? err.message : "Failed to save round.");
-    }
-  }
 
   async function refetchLocations() {
     if (!user) return;
@@ -443,7 +164,7 @@ export default function Golfing() {
       .from("locations")
       .select("*")
       .eq("user_id", user.id)
-      .eq("activity_id", ACTIVITY_ID);
+      .eq("activity_id", activityId);
     if (data) setLocations(data);
   }
 
@@ -454,9 +175,9 @@ export default function Golfing() {
     }
 
     try {
-      const { error } = await supabase.from("locations").insert({
+      const { data: created, error } = await supabase.from("locations").insert({
         user_id: user.id,
-        activity_id: ACTIVITY_ID,
+        activity_id: activityId,
         name: newLocationName,
         lat: parseFloat(newLat),
         lon: parseFloat(newLon),
@@ -465,7 +186,7 @@ export default function Golfing() {
 
       if (error) throw error;
 
-      setForm((f) => ({ ...f, location: newLocationName, holes: newHoles }));
+      setForm((f) => ({ ...f, location: created?.id ?? "", holes: newHoles }));
       setNewLocationName("");
       setNewLat("");
       setNewLon("");
@@ -512,7 +233,7 @@ export default function Golfing() {
         .from("locations")
         .select("*")
         .eq("user_id", user.id)
-        .eq("activity_id", ACTIVITY_ID);
+        .eq("activity_id", activityId);
       if (error) {
         console.error("Error fetching locations:", error);
         setLocations([]);
@@ -521,56 +242,8 @@ export default function Golfing() {
       }
     }
     fetchAllLocations();
-  }, [user]);
+  }, [user, activityId]);
 
-  useEffect(() => {
-    async function fetchClubs() {
-      if (!user) return;
-      const { data, error } = await supabase
-        .from("activities")
-        .select("*")
-        .eq("id", ACTIVITY_ID)
-        .single();
-      if (!error && data) {
-        const activity = data as ActivityRow;
-        if (activity.settings?.clubs?.length) setClubs(activity.settings.clubs);
-      }
-    }
-    fetchClubs();
-  }, [user]);
-
-  function openClubsPanel() {
-    setEditClubs(clubs.slice());
-    setNewClubName("");
-    setShowClubs(true);
-  }
-
-  function addClubToEdit() {
-    const name = newClubName.trim();
-    if (!name || editClubs.includes(name)) return;
-    setEditClubs((prev) => [...prev, name]);
-    setNewClubName("");
-  }
-
-  function removeClubFromEdit(index: number) {
-    setEditClubs((prev) => prev.filter((_, i) => i !== index));
-  }
-
-  async function saveClubs() {
-    try {
-      const { error } = await supabase
-        .from("activities")
-        .update({ settings: { clubs: editClubs } })
-        .eq("id", ACTIVITY_ID);
-      if (error) throw error;
-
-      setClubs(editClubs);
-      setShowClubs(false);
-    } catch (err) {
-      console.error("Failed to save clubs:", err);
-      alert(err instanceof Error ? err.message : "Error saving clubs.");
-    }
-  }
 
   useEffect(() => {
     async function fetchAllLogs() {
@@ -581,7 +254,7 @@ export default function Golfing() {
         .from("logs")
         .select("*")
         .eq("user_id", user.id)
-        .eq("activity_id", ACTIVITY_ID)
+        .eq("activity_id", activityId)
         .order("datetime", { ascending: true });
 
       if (error) {
@@ -594,99 +267,72 @@ export default function Golfing() {
       setLoading(false);
     }
     fetchAllLogs();
-  }, [user]);
+  }, [user, activityId]);
 
-  useEffect(() => {
-    async function fetchLogForDate() {
-      const selectedDate = new Date(datetime);
-      if (isNaN(selectedDate.getTime())) return;
-
-      const start = new Date(selectedDate);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(selectedDate);
-      end.setHours(23, 59, 59, 999);
-
-      const { data, error } = await supabase
-        .from("logs")
-        .select("*")
-        .eq("user_id", user?.id)
-        .eq("activity_id", ACTIVITY_ID)
-        .gte("datetime", start.toISOString())
-        .lte("datetime", end.toISOString())
-        .limit(1)
-        .maybeSingle();
-
-      if (error && error.code !== "PGRST116") {
-        console.error("Error fetching log:", error);
-        return;
-      }
-
-      if (data) {
-        setForm({
-          location: data.location || "",
-          holes: data.data?.holes || 0,
-          score: data.data?.score || 0,
-          players: data.data?.players || 0,
-          notes: data.data?.notes || "",
-        });
-        const hs = data.data?.holeScores;
-        if (hs?.length) {
-          setLogPars(hs.map((h: { par?: number }) => h.par ?? 4));
-          setLogHoleScores(hs.map((h: { strokes: number }) => h.strokes));
-          setShowScorecard(true);
-        } else {
-          setShowScorecard(false);
-        }
+  // Picking a day that already has a round loads it for editing.
+  const editor = useLogEditor<LogRow>({
+    activityId,
+    datetime,
+    setDatetime,
+    onLoad: (log) => {
+      setForm({
+        location: log.location_id ?? "",
+        holes: log.data?.holes || 0,
+        score: log.data?.score || 0,
+        players: log.data?.players || 0,
+        notes: log.data?.notes || "",
+      });
+      const hs = log.data?.holeScores;
+      if (hs?.length) {
+        setLogPars(hs.map((h) => h.par ?? 4));
+        setLogHoleScores(hs.map((h) => h.strokes));
+        setShowScorecard(true);
       } else {
-        setForm({ location: "", holes: 0, score: 0, players: 0, notes: "" });
         setShowScorecard(false);
       }
-    }
-    fetchLogForDate();
-  }, [datetime, user]);
+    },
+    onReset: () => {
+      setForm({ location: "", holes: 0, score: 0, players: 0, notes: "" });
+      setShowScorecard(false);
+    },
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    if (!form.location) {
+      alert("Please select a course.");
+      return;
+    }
 
     try {
-      const { data: locMatch, error: locError } = await supabase
-        .from("locations")
-        .select("id")
-        .eq("user_id", user.id)
-        .eq("activity_id", ACTIVITY_ID)
-        .eq("name", form.location)
-        .single();
+      // Rounds recorded with live GPS tracking (parked on the
+      // feature/golf-live-tracking branch) carry per-hole shot data this form
+      // doesn't show; keep it attached when such a round is edited here.
+      const existing = editor.editing?.data.holeScores;
+      const useScorecard = showScorecard && logHoleScores.length === form.holes;
+      const holeScores = useScorecard
+        ? logHoleScores.map((strokes, i) => ({
+            hole: i + 1,
+            par: logPars[i],
+            strokes,
+            ...(existing?.[i]?.shots?.length ? { shots: existing[i].shots } : {}),
+          }))
+        : existing?.some((h) => h.shots?.length)
+          ? existing
+          : undefined;
 
-      if (locError) throw locError;
-
-      const payload = {
-        user_id: user.id,
-        activity_id: ACTIVITY_ID,
-        datetime: new Date(datetime).toISOString(),
-        location_id: locMatch.id,
+      await editor.save({
+        datetime,
+        location_id: form.location,
         data: {
           holes: form.holes,
           score: form.score,
           players: form.players,
           notes: form.notes,
-          ...(showScorecard && logHoleScores.length === form.holes
-            ? {
-                holeScores: logHoleScores.map((strokes, i) => ({
-                  hole: i + 1,
-                  par: logPars[i],
-                  strokes,
-                })),
-              }
-            : {}),
+          ...(holeScores ? { holeScores } : {}),
         },
-      };
-
-      const { error } = await supabase
-        .from("logs")
-        .upsert(payload, { onConflict: "activity_id,datetime" });
-
-      if (error) throw error;
+      });
 
       alert("Golf session logged!");
 
@@ -694,13 +340,24 @@ export default function Golfing() {
         .from("logs")
         .select("*")
         .eq("user_id", user.id)
-        .eq("activity_id", ACTIVITY_ID)
+        .eq("activity_id", activityId)
         .order("datetime", { ascending: true });
 
       if (!fetchError && updatedLogs) setLogs(updatedLogs);
     } catch (err) {
       console.error("Submission error:", err);
       alert("Failed to save log. Please check your inputs.");
+    }
+  };
+
+  const handleDelete = async (log: LogRow) => {
+    if (!window.confirm("Delete this round? This can't be undone.")) return;
+    try {
+      await editor.remove(log);
+      setLogs((prev) => prev.filter((l) => l.id !== log.id));
+    } catch (err) {
+      console.error("Delete error:", err);
+      alert("Failed to delete round.");
     }
   };
 
@@ -711,9 +368,6 @@ export default function Golfing() {
     (log) => (log.data.holes as number) ?? 0,
   );
 
-  const draftLocation = pendingDraft
-    ? locations.find((l) => l.id === pendingDraft.locationId)
-    : null;
 
   return (
     <div className="flex flex-col md:flex-row gap-8 p-6">
@@ -721,29 +375,6 @@ export default function Golfing() {
       <div className="flex-1 space-y-6">
         <h1 className="text-3xl font-bold">Golf</h1>
 
-        {pendingDraft && (
-          <div className="bg-yellow-900/40 border border-yellow-600 rounded-xl p-4 flex items-center justify-between gap-4">
-            <div className="text-sm">
-              Resume in-progress round{draftLocation ? ` at ${draftLocation.name}` : ""}?
-            </div>
-            <div className="flex gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={resumeDraft}
-                className="bg-blue-600 px-3 py-1 rounded text-white text-sm"
-              >
-                Resume
-              </button>
-              <button
-                type="button"
-                onClick={discardDraft}
-                className="bg-slate-600 px-3 py-1 rounded text-white text-sm"
-              >
-                Discard
-              </button>
-            </div>
-          </div>
-        )}
 
         <div className="bg-slate-800 p-6 rounded-xl shadow-md space-y-2">
           <label className="block mb-1">Course</label>
@@ -757,7 +388,7 @@ export default function Golfing() {
           >
             <option value="">Select location...</option>
             {locations.map((loc) => (
-              <option key={loc.name} value={loc.name}>
+              <option key={loc.id} value={loc.id}>
                 {loc.name}
               </option>
             ))}
@@ -780,65 +411,8 @@ export default function Golfing() {
                 {showEditCourse ? "Cancel" : "Edit course info"}
               </button>
             )}
-            <button
-              type="button"
-              className="text-blue-400"
-              onClick={() => (showClubs ? setShowClubs(false) : openClubsPanel())}
-            >
-              {showClubs ? "Cancel" : "Clubs"}
-            </button>
           </div>
 
-          {showClubs && (
-            <div className="mt-2 space-y-2">
-              <ul className="space-y-1">
-                {editClubs.map((c, i) => (
-                  <li
-                    key={i}
-                    className="flex items-center justify-between bg-slate-700 px-3 py-1 rounded"
-                  >
-                    <span>{c}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeClubFromEdit(i)}
-                      className="text-red-400 px-2"
-                      aria-label={`Remove ${c}`}
-                    >
-                      ✕
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <div className="flex gap-2">
-                <input
-                  className="flex-1 p-2 rounded bg-slate-700 text-white"
-                  placeholder="Add a club (e.g. 4-Hybrid)"
-                  value={newClubName}
-                  onChange={(e) => setNewClubName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addClubToEdit();
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={addClubToEdit}
-                  className="bg-slate-600 px-3 py-1 rounded text-white"
-                >
-                  Add
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={saveClubs}
-                className="bg-blue-500 px-3 py-1 rounded text-white w-full"
-              >
-                Save Clubs
-              </button>
-            </div>
-          )}
 
           {showAddLocation && (
             <div className="mt-2 space-y-2">
@@ -929,32 +503,17 @@ export default function Golfing() {
           )}
         </div>
 
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setMode("log")}
-            className={`flex-1 py-2 rounded font-semibold ${
-              mode === "log" ? "bg-blue-600 text-white" : "bg-slate-700 text-gray-300"
-            }`}
-          >
-            Log a past round
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("round")}
-            className={`flex-1 py-2 rounded font-semibold ${
-              mode === "round" ? "bg-blue-600 text-white" : "bg-slate-700 text-gray-300"
-            }`}
-          >
-            Start a round
-          </button>
-        </div>
-
-        {mode === "log" && (
           <form
             onSubmit={handleSubmit}
             className="space-y-4 bg-slate-800 p-6 rounded-xl shadow-md"
           >
+            {editor.editing && (
+              <EditingBanner
+                datetime={editor.editing.datetime}
+                onNew={editor.startNew}
+                onDelete={() => handleDelete(editor.editing!)}
+              />
+            )}
             <div>
               <label className="block mb-1">Date</label>
               <input
@@ -1059,189 +618,6 @@ export default function Golfing() {
               Save Session
             </button>
           </form>
-        )}
-
-        {mode === "round" && (
-          <div className="bg-slate-800 p-6 rounded-xl shadow-md space-y-4">
-            {!roundActive ? (
-              <>
-                <p className="text-sm text-gray-300">
-                  {selectedLocation?.data?.holes
-                    ? `Ready to play ${selectedLocation.data.holes} holes at ${selectedLocation.name}.`
-                    : 'Pick a course with hole info saved (use "Edit course info" above) to start a round.'}
-                </p>
-                <button
-                  type="button"
-                  onClick={startRound}
-                  disabled={!selectedLocation?.data?.holes}
-                  className="bg-green-600 hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-2 px-4 rounded w-full"
-                >
-                  Start Round
-                </button>
-              </>
-            ) : (
-              <>
-                <div className="flex items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={() => setCurrentHole((h) => Math.max(0, h - 1))}
-                    disabled={currentHole === 0}
-                    className="px-3 py-2 rounded bg-slate-700 disabled:opacity-30"
-                  >
-                    ‹ Prev
-                  </button>
-                  <div className="text-lg font-semibold text-center">
-                    Hole {currentHole + 1} of {roundHoles} · Par {roundPars[currentHole]}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCurrentHole((h) => Math.min(roundHoles - 1, h + 1))
-                    }
-                    disabled={currentHole === roundHoles - 1}
-                    className="px-3 py-2 rounded bg-slate-700 disabled:opacity-30"
-                  >
-                    Next ›
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap gap-1 justify-center">
-                  {Array.from({ length: roundHoles }, (_, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => setCurrentHole(i)}
-                      className={`w-8 h-8 rounded-full text-sm ${
-                        i === currentHole
-                          ? "bg-blue-600 text-white"
-                          : "bg-slate-700 text-gray-300"
-                      }`}
-                    >
-                      {i + 1}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex items-center justify-center gap-6 py-4">
-                  <button
-                    type="button"
-                    onClick={() => adjustStroke(-1)}
-                    className="w-12 h-12 rounded-full bg-slate-700 text-2xl"
-                  >
-                    −
-                  </button>
-                  <div className="text-5xl font-bold w-20 text-center">
-                    {holeScores[currentHole]}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => adjustStroke(1)}
-                    className="w-12 h-12 rounded-full bg-slate-700 text-2xl"
-                  >
-                    +
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex gap-2">
-                    <select
-                      className="flex-1 p-2 rounded bg-slate-700 text-white text-sm"
-                      value={selectedClub}
-                      onChange={(e) => setSelectedClub(e.target.value)}
-                    >
-                      <option value="">Club (optional)</option>
-                      {clubs.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={markShot}
-                      className="px-4 py-2 rounded bg-slate-700 text-white text-sm font-semibold whitespace-nowrap"
-                    >
-                      📍 Mark Shot
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={markPenaltyDrop}
-                    className="w-full px-4 py-2 rounded bg-red-900/40 border border-red-700 text-red-300 text-sm font-semibold"
-                  >
-                    🚫 Out of Bounds — Drop (+1 stroke)
-                  </button>
-                  {(roundShots[currentHole] ?? []).length > 0 && (
-                    <ul className="text-sm text-gray-300 space-y-1">
-                      {(roundShots[currentHole] ?? []).map((shot, i, arr) => {
-                        const prev = arr[i - 1];
-                        const yards = prev
-                          ? Math.round(metersToYards(haversineMeters(prev, shot)))
-                          : null;
-                        return (
-                          <li key={i} className="flex items-center justify-between">
-                            <span>
-                              {shot.penalty
-                                ? "Out of bounds — drop (+1 penalty)"
-                                : `${shot.club || "Shot"} ${i + 1}`}
-                              {yards != null ? ` · ${yards} yd from previous` : !shot.penalty ? " · tee shot" : ""}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => deleteShot(i)}
-                              className="text-red-400 px-2"
-                              aria-label="Delete shot"
-                            >
-                              ✕
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-
-                <div className="text-center text-sm text-gray-300">
-                  {(() => {
-                    const total = holeScores.reduce((a, b) => a + b, 0);
-                    const totalPar = roundPars.reduce((a, b) => a + b, 0);
-                    const diff = total - totalPar;
-                    return `Total: ${total} (${diff >= 0 ? "+" : ""}${diff})`;
-                  })()}
-                </div>
-
-                <div>
-                  <label className="block mb-1 text-sm">Players</label>
-                  <input
-                    type="number"
-                    className="w-full p-2 rounded bg-slate-700 text-white"
-                    value={roundPlayers}
-                    onChange={(e) =>
-                      setRoundPlayers(parseInt(e.target.value || "0") || 0)
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="block mb-1 text-sm">Notes</label>
-                  <textarea
-                    className="w-full p-2 rounded bg-slate-700 text-white"
-                    rows={2}
-                    value={roundNotes}
-                    onChange={(e) => setRoundNotes(e.target.value)}
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={finishRound}
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded w-full"
-                >
-                  Finish Round
-                </button>
-              </>
-            )}
-          </div>
-        )}
 
         {/* SESSION HISTORY */}
         <div className="bg-slate-800 rounded-xl p-4 max-h-[400px] overflow-y-auto shadow-md">
@@ -1282,6 +658,7 @@ export default function Golfing() {
                         {log.data.notes}
                       </div>
                     )}
+                    <LogRowActions onEdit={() => editor.startEdit(log)} onDelete={() => handleDelete(log)} />
                   </li>
                 ))}
             </ul>
@@ -1373,29 +750,6 @@ export default function Golfing() {
               });
             }
 
-            const yardsByClub = new Map<string, number[]>();
-            for (const l of filtered) {
-              for (const hole of l.data?.holeScores ?? []) {
-                const shots = hole.shots;
-                if (!shots || shots.length < 2) continue;
-                for (let i = 0; i < shots.length - 1; i++) {
-                  const club = shots[i].club;
-                  if (!club) continue;
-                  const yards = metersToYards(haversineMeters(shots[i], shots[i + 1]));
-                  if (!yardsByClub.has(club)) yardsByClub.set(club, []);
-                  yardsByClub.get(club)!.push(yards);
-                }
-              }
-            }
-            const clubAverages = [...yardsByClub.entries()]
-              .map(([club, yards]) => ({
-                club,
-                avg: yards.reduce((a, b) => a + b, 0) / yards.length,
-              }))
-              .sort((a, b) => b.avg - a.avg);
-            for (const { club, avg } of clubAverages) {
-              stats.push({ label: `Avg yardage — ${club}`, value: `${Math.round(avg)} yd` });
-            }
 
             return stats;
           }}

@@ -33,6 +33,10 @@ INGEST_TOKEN = os.environ.get("HEALTH_EXPORT_TOKEN", "")
 STATE_FILE = os.environ.get("STATE_FILE", "/state/synced.json")
 INTERVAL = int(os.environ.get("SYNC_INTERVAL_SECONDS", "3600"))
 REQUEST_DELAY = float(os.environ.get("REQUEST_DELAY_SECONDS", "3"))
+REQUEST_TIMEOUT = float(os.environ.get("REQUEST_TIMEOUT_SECONDS", "60"))
+# How many polls to keep retrying a GPS activity whose GPX download fails
+# before importing it without a route.
+GPX_MAX_ATTEMPTS = int(os.environ.get("GPX_MAX_ATTEMPTS", "5"))
 RUN_ONCE = os.environ.get("RUN_ONCE", "") == "1"
 
 USER_AGENT = (
@@ -64,16 +68,23 @@ def load_state():
     try:
         with open(STATE_FILE) as f:
             state = json.load(f)
-            return {"ids": set(state.get("ids", [])), "backfill_done": state.get("backfill_done", False)}
+            return {
+                "ids": set(state.get("ids", [])),
+                "backfill_done": state.get("backfill_done", False),
+                "gpx_failures": dict(state.get("gpx_failures", {})),
+            }
     except (FileNotFoundError, json.JSONDecodeError):
-        return {"ids": set(), "backfill_done": False}
+        return {"ids": set(), "backfill_done": False, "gpx_failures": {}}
 
 
 def save_state(state):
     os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
     tmp = STATE_FILE + ".tmp"
     with open(tmp, "w") as f:
-        json.dump({"ids": sorted(state["ids"]), "backfill_done": state["backfill_done"]}, f)
+        json.dump(
+            {"ids": sorted(state["ids"]), "backfill_done": state["backfill_done"], "gpx_failures": state["gpx_failures"]},
+            f,
+        )
     os.replace(tmp, STATE_FILE)
 
 
@@ -84,6 +95,7 @@ def list_activities(session, page):
         headers={"Accept": "application/json, text/javascript", "X-Requested-With": "XMLHttpRequest"},
         cookies=AUTH_COOKIES,
         allow_redirects=False,
+        timeout=REQUEST_TIMEOUT,
     )
     if r.status_code in (301, 302, 401, 403):
         raise AuthError(f"activity list returned {r.status_code} — the _strava4_session cookie has likely expired; copy a fresh one from a logged-in browser")
@@ -104,7 +116,9 @@ def classify(strava_type):
 
 
 def fetch_gpx(session, activity_id):
-    r = session.get(f"{BASE_URL}/activities/{activity_id}/export_gpx", cookies=AUTH_COOKIES, allow_redirects=False)
+    r = session.get(
+        f"{BASE_URL}/activities/{activity_id}/export_gpx", cookies=AUTH_COOKIES, allow_redirects=False, timeout=REQUEST_TIMEOUT
+    )
     if r.status_code == 200 and r.content.lstrip()[:5] == b"<?xml":
         return r.content
     log.warning("activity %s: no GPX available (status %s)", activity_id, r.status_code)
@@ -216,6 +230,7 @@ def sync(session, state):
             break
 
         new = [m for m in models if "id" in m and str(m["id"]) not in state["ids"]]
+        deferred = 0  # left for a later poll; they stay "new" but are not unseen
         for model in new:
             aid = str(model["id"])
             kind = classify(model.get("sport_type") or model.get("type") or model.get("display_type"))
@@ -229,6 +244,18 @@ def sync(session, state):
             if model.get("has_latlng") is not False:
                 time.sleep(REQUEST_DELAY)
                 gpx = fetch_gpx(session, aid)
+                if gpx is None:
+                    # Usually transient (rate limit, hiccup). Marking it synced
+                    # now would leave the run route-less forever, so leave it
+                    # for the next poll, up to GPX_MAX_ATTEMPTS.
+                    attempts = state["gpx_failures"].get(aid, 0) + 1
+                    if attempts < GPX_MAX_ATTEMPTS:
+                        state["gpx_failures"][aid] = attempts
+                        save_state(state)
+                        deferred += 1
+                        log.warning("activity %s: GPX attempt %d/%d failed, will retry next poll", aid, attempts, GPX_MAX_ATTEMPTS)
+                        continue
+                    log.warning("activity %s: importing without a route after %d failed GPX attempts", aid, attempts)
             workout = to_workout(model, kind, gpx)
             if workout is None:
                 log.warning("activity %s (%s): no start time in listing or GPX, skipping", aid, model.get("name"))
@@ -240,10 +267,11 @@ def sync(session, state):
             log.info("activity %s (%s, %s): ingest %s", aid, workout["name"], kind, result.get("results", [{}])[0].get("status"))
             imported += 1
             state["ids"].add(aid)
+            state["gpx_failures"].pop(aid, None)
             save_state(state)
 
         # After backfill, stop as soon as a page contains anything already seen.
-        if state["backfill_done"] and len(new) < len(models):
+        if state["backfill_done"] and len(new) - deferred < len(models):
             break
         page += 1
         time.sleep(REQUEST_DELAY)

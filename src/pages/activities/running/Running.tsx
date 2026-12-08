@@ -12,11 +12,10 @@ import polyline from "@mapbox/polyline";
 import { format } from "date-fns";
 
 import { supabase } from "../../../api/supabaseClient";
-import { useAuth } from "../../../context/AuthContext";
+import { metersToFeet } from "../../../lib/units";
+import { useAuth, useActivityId } from "../../../context/AuthContext";
 import StatisticsSection from "../../../components/StatisticsSection";
 import { filterLogsByRange, type TimeRange } from "../../../components/TimeRangeFilter";
-
-const ACTIVITY_ID = "d3555da1-b932-42e2-9cbb-0908aaf1c73a";
 
 import type { LogRow } from "./types";
 
@@ -63,6 +62,7 @@ function movingSeconds(data: { moving_time?: number; elapsed_time?: number }): n
 }
 
 export default function Running() {
+  const activityId = useActivityId("running");
   const { user } = useAuth();
   const [logs, setLogs] = useState<LogRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -92,7 +92,7 @@ export default function Running() {
         .from("logs")
         .select("*")
         .eq("user_id", user.id)
-        .eq("activity_id", ACTIVITY_ID)
+        .eq("activity_id", activityId)
         .order("datetime", { ascending: true });
 
       if (error) {
@@ -105,7 +105,7 @@ export default function Running() {
       setLoading(false);
     }
     fetchAllLogs();
-  }, [user]);
+  }, [user, activityId]);
 
   const filteredLogs = filterLogsByRange(logs, range, (log) => log.datetime);
 
@@ -160,7 +160,7 @@ export default function Running() {
                       </h2>
                       <p className="text-sm text-gray-300">
                         {metersToMiles(log.data.distance).toFixed(2)} mi ·{" "}
-                        {log.data.total_elevation_gain?.toFixed(0)} ft ·{" "}
+                        {metersToFeet(log.data.total_elevation_gain ?? 0).toFixed(0)} ft ·{" "}
                         {formatDuration(movingSeconds(log.data))} ·{" "}
                         {formatPace(
                           movingSeconds(log.data),
@@ -218,7 +218,7 @@ export default function Running() {
             computeStats={(filtered) => [
               { label: "Total Runs", value: filtered.length },
               { label: "Total Miles", value: `${metersToMiles(filtered.reduce((s, l) => s + l.data.distance, 0)).toFixed(2)} mi` },
-              { label: "Total Elevation Gain", value: `${filtered.reduce((s, l) => s + l.data.total_elevation_gain, 0).toFixed(0)} ft` },
+              { label: "Total Elevation Gain", value: `${metersToFeet(filtered.reduce((s, l) => s + (l.data.total_elevation_gain ?? 0), 0)).toFixed(0)} ft` },
             ]}
           />
 
@@ -254,7 +254,7 @@ export default function Running() {
                                 {metersToMiles(log.data.distance)?.toFixed(2)} mi
                               </p>
                               <p>
-                                {log.data.total_elevation_gain?.toFixed(0)} ft
+                                {metersToFeet(log.data.total_elevation_gain ?? 0).toFixed(0)} ft
                               </p>
                               <p>{formatDuration(movingSeconds(log.data))}</p>
                               <p>

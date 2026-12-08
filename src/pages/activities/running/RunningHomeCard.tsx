@@ -12,7 +12,8 @@ import { format, formatDistanceToNow } from "date-fns";
 import Card from "../../../components/Card";
 
 import { supabase } from "../../../api/supabaseClient";
-const ACTIVITY_ID = "d3555da1-b932-42e2-9cbb-0908aaf1c73a";
+import { metersToFeet } from "../../../lib/units";
+import { useActivityId } from "../../../context/AuthContext";
 import type { LogRow } from "./types";
 
 function metersToMiles(meters: number) {
@@ -53,6 +54,7 @@ function FitBounds({ route }: { route: [number, number][] }) {
 }
 
 export default function RunningHomeCard() {
+  const activityId = useActivityId("running");
   const [userId, setUserId] = useState<string | null>(null);
   const [latest, setLatest] = useState<LogRow>();
   const [loading, setLoading] = useState(true);
@@ -81,13 +83,19 @@ export default function RunningHomeCard() {
         .from("logs")
         .select("*")
         .eq("user_id", userId)
-        .eq("activity_id", ACTIVITY_ID)
+        .eq("activity_id", activityId)
         .order("datetime", { ascending: false })
         .limit(1)
-        .single();
+        .maybeSingle();
 
       if (logError) {
         console.error("Error fetching latest log:", logError);
+        setLoading(false);
+        return;
+      }
+      // No logs yet for this activity.
+      if (!log) {
+        setLoading(false);
         return;
       }
 
@@ -95,7 +103,7 @@ export default function RunningHomeCard() {
       setLoading(false);
     };
     fetchLatestLog();
-  }, [userId]);
+  }, [userId, activityId]);
 
   if (loading) {
     return (
@@ -170,7 +178,7 @@ export default function RunningHomeCard() {
         </p>
         <p>
           <strong>Elevation Gain:</strong>{" "}
-          {latest.data.total_elevation_gain.toFixed(0)} ft
+          {metersToFeet(latest.data.total_elevation_gain ?? 0).toFixed(0)} ft
         </p>
         <p>
           <strong>Duration:</strong>{" "}

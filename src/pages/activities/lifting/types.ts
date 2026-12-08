@@ -15,6 +15,7 @@ export interface LiftingLogData {
   overhead?: LiftSection;
   deadlift?: LiftSection;
   clean?: LiftSection;
+  power?: LiftSection; // legacy key for clean, read-only
   pullups?: { reps: number; sets?: number }[];
   notes?: string;
 }

@@ -40,10 +40,25 @@ const activityComponents: Record<string, React.FC> = {
 };
 
 export default function App() {
-  const { activities, loading } = useAuth();
+  const { user, activities, activitiesError, refreshActivities, loading } = useAuth();
 
   if (loading) {
     return <div className="text-white p-4">Loading...</div>;
+  }
+
+  if (user && activitiesError && activities.length === 0) {
+    return (
+      <div className="text-white p-4">
+        <p className="text-red-400 mb-3">Couldn't load your activities: {activitiesError}</p>
+        <button
+          type="button"
+          onClick={() => refreshActivities()}
+          className="bg-blue-600 px-4 py-2 rounded hover:bg-blue-700"
+        >
+          Retry
+        </button>
+      </div>
+    );
   }
 
   return (

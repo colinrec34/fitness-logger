@@ -2,19 +2,19 @@ import { useState, useEffect } from "react";
 import WeightProgress from "./WeightHomeCard";
 
 import { supabase } from "../../../api/supabaseClient";
-import { useAuth } from "../../../context/AuthContext";
+import { useAuth, useActivityId } from "../../../context/AuthContext";
 import { currentDatetimeLocal } from "../../../lib/datetimeLocal";
 import type { LogRow } from "./types";
 
-const ACTIVITY_ID = "3bacbc7e-4e70-435a-8927-ccc7ff1568b7";
-
 export default function Weight() {
+  const activityId = useActivityId("weight");
   const { user } = useAuth();
   const [datetime, setDatetime] = useState(currentDatetimeLocal);
   const [weight, setWeight] = useState<number | "">("");
   const [logs, setLogs] = useState<LogRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [chartVersion, setChartVersion] = useState(0);
 
   useEffect(() => {
     async function fetchAllLogs() {
@@ -26,7 +26,7 @@ export default function Weight() {
         .from("logs")
         .select("*")
         .eq("user_id", user.id)
-        .eq("activity_id", ACTIVITY_ID)
+        .eq("activity_id", activityId)
         .order("datetime", { ascending: true });
 
       if (error) {
@@ -39,7 +39,7 @@ export default function Weight() {
       setLoading(false);
     }
     fetchAllLogs();
-  }, [user]);
+  }, [user, activityId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,7 +53,7 @@ export default function Weight() {
     try {
       const payload = {
         user_id: user.id,
-        activity_id: ACTIVITY_ID,
+        activity_id: activityId,
         datetime: new Date(datetime).toISOString(),
         data: { weight },
       };
@@ -70,10 +70,11 @@ export default function Weight() {
         .from("logs")
         .select("*")
         .eq("user_id", user.id)
-        .eq("activity_id", ACTIVITY_ID)
+        .eq("activity_id", activityId)
         .order("datetime", { ascending: true });
 
       if (!fetchError && updatedLogs) setLogs(updatedLogs);
+      setChartVersion((v) => v + 1);
     } catch (err) {
       console.error("Submission error:", err);
       alert("Failed to save log. Please try again.");
@@ -133,7 +134,7 @@ export default function Weight() {
           ) : error ? (
             <p className="text-red-400 italic">{error}</p>
           ) : logs.length > 0 ? (
-            <WeightProgress />
+            <WeightProgress refreshKey={chartVersion} />
           ) : (
             <p className="text-gray-400 italic">No weight data yet.</p>
           )}

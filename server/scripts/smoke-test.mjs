@@ -122,6 +122,78 @@ async function main() {
   assert(todayRow?.status === "met", "today's log counts toward today's plan");
   assert(adherence.currentStreak === 1, "streak is 1 after today's workout");
 
+  // Editing and deleting a log in place.
+  const logId = logs[0].id;
+  res = await fetch(`${BASE}/api/logs/${logId}`, {
+    method: "PATCH",
+    headers: auth,
+    body: JSON.stringify({ data: { holes: 18, score: 85 } }),
+  });
+  assert(res.status === 200, "PATCH /api/logs/:id returns 200");
+  const patched = await res.json();
+  assert(
+    patched.data.holes === 18 && patched.location_id === location.id && new Date(patched.datetime).toISOString() === datetime,
+    "PATCH changes data and leaves datetime/location alone"
+  );
+  res = await fetch(`${BASE}/api/logs?activity_id=${activity.id}`, { headers: auth });
+  assert((await res.json()).length === 1, "editing a log does not create a second one");
+
+  res = await fetch(`${BASE}/api/logs/${logId}`, {
+    method: "PATCH",
+    headers: auth,
+    body: JSON.stringify({ datetime: "not-a-date" }),
+  });
+  assert(res.status === 400, "PATCH /api/logs/:id rejects an invalid datetime");
+
+  res = await fetch(`${BASE}/api/logs`, {
+    method: "POST",
+    headers: auth,
+    body: JSON.stringify({ activity_id: activity.id, datetime: "not-a-date", data: {} }),
+  });
+  assert(res.status === 400, "POST /api/logs rejects an invalid datetime");
+
+  // A second user can't touch the first user's log or attach their location.
+  res = await fetch(`${BASE}/api/auth/signup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: `smoke-other-${Date.now()}@example.com`, password }),
+  });
+  const otherAuth = { Authorization: `Bearer ${(await res.json()).token}`, "Content-Type": "application/json" };
+  res = await fetch(`${BASE}/api/logs/${logId}`, { method: "PATCH", headers: otherAuth, body: JSON.stringify({ data: {} }) });
+  assert(res.status === 404, "PATCH /api/logs/:id is scoped to the owner");
+  res = await fetch(`${BASE}/api/activities`, {
+    method: "POST",
+    headers: otherAuth,
+    body: JSON.stringify({ slug: "smoke-golf", display_name: "Other Golf" }),
+  });
+  const otherActivity = await res.json();
+  res = await fetch(`${BASE}/api/logs`, {
+    method: "POST",
+    headers: otherAuth,
+    body: JSON.stringify({ activity_id: otherActivity.id, datetime, location_id: location.id, data: {} }),
+  });
+  assert(res.status === 400, "POST /api/logs rejects another user's location");
+
+  // Activity settings merge rather than replace.
+  res = await fetch(`${BASE}/api/activities/${activity.id}`, {
+    method: "PATCH",
+    headers: auth,
+    body: JSON.stringify({ settings: { counts_as_workout: true } }),
+  });
+  assert(res.status === 200, "PATCH /api/activities/:id accepts settings");
+  res = await fetch(`${BASE}/api/activities/${activity.id}`, {
+    method: "PATCH",
+    headers: auth,
+    body: JSON.stringify({ settings: { other: 1 } }),
+  });
+  const merged = (await res.json()).settings;
+  assert(merged?.counts_as_workout === true && merged?.other === 1, "activity settings are merged, not replaced");
+
+  res = await fetch(`${BASE}/api/logs/${logId}`, { method: "DELETE", headers: auth });
+  assert(res.status === 200, "DELETE /api/logs/:id returns 200");
+  res = await fetch(`${BASE}/api/logs?activity_id=${activity.id}`, { headers: auth });
+  assert((await res.json()).length === 0, "deleted log is gone");
+
   if (failures > 0) {
     console.error(`\n${failures} smoke test check(s) failed`);
     process.exit(1);

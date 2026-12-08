@@ -11,12 +11,13 @@ import type { TooltipProps } from "recharts";
 import { format } from "date-fns";
 
 import { supabase } from "../../../api/supabaseClient";
-import { useAuth } from "../../../context/AuthContext";
+import { useAuth, useActivityId } from "../../../context/AuthContext";
 import { currentDatetimeLocal } from "../../../lib/datetimeLocal";
 import LocationSearchInput from "../../../components/LocationSearchInput";
+import { EditingBanner, LogRowActions } from "../../../components/LogEditControls";
+import { useLogEditor } from "../../../lib/useLogEditor";
 
 import type {
-  SetEntry,
   LiftSection,
   // LiftingLogData,
   LogRow,
@@ -66,7 +67,7 @@ export default function Lifting() {
   const [logs, setLogs] = useState<LogRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activityId, setActivityId] = useState<string | null>(null);
+  const activityId = useActivityId("lifting");
 
   // Location is optional (home workouts, older logs) — "" means none.
   const [locations, setLocations] = useState<LocationRow[]>([]);
@@ -75,25 +76,6 @@ export default function Lifting() {
   const [newLocationName, setNewLocationName] = useState("");
   const [newLat, setNewLat] = useState("");
   const [newLon, setNewLon] = useState("");
-
-  // Resolve this user's own "lifting" activity id (each user has their own
-  // activities row/id, so this can't be a hardcoded constant).
-  useEffect(() => {
-    async function fetchActivityId() {
-      if (!user) return;
-      const { data, error } = await supabase
-        .from("activities")
-        .select("id")
-        .eq("slug", "lifting")
-        .single();
-      if (error) {
-        console.error("Error fetching lifting activity id:", error);
-        return;
-      }
-      setActivityId(data?.id ?? null);
-    }
-    fetchActivityId();
-  }, [user]);
 
   async function fetchLocations() {
     if (!user || !activityId) return;
@@ -168,76 +150,44 @@ export default function Lifting() {
     fetchAllLogs();
   }, [user, activityId]);
 
-  // Fetch single log for selected date and populate form
-  useEffect(() => {
-    async function fetchLogForDate() {
-      if (!activityId) return;
-      const selectedDate = new Date(datetime);
+  function resetForm() {
+    setSquat(emptyLiftSection());
+    setBench(emptyLiftSection());
+    setDeadlift({
+      warmup: [
+        { reps: 5, weight: 0, sets: 1 },
+        { reps: 3, weight: 0, sets: 1 },
+      ],
+      work: [{ reps: 5, weight: 0, sets: 1 }],
+    });
+    setPullups([{ reps: 0, sets: 1 }]);
+    setOverhead(emptyLiftSection());
+    setClean(emptyLiftSection());
+    setNotes("");
+    setLocationId("");
+  }
 
-      const start = new Date(selectedDate);
-      start.setHours(0, 0, 0, 0);
-      const startISO = start.toISOString(); // e.g. "2025-07-18T07:00:00.000Z"
-
-      const end = new Date(selectedDate);
-      end.setHours(23, 59, 59, 999);
-      const endISO = end.toISOString();
-
-      const { data, error } = await supabase
-        .from("logs")
-        .select("*")
-        .eq("user_id", user?.id)
-        .eq("activity_id", activityId)
-        .gte("datetime", startISO)
-        .lte("datetime", endISO)
-        .limit(1)
-        .single();
-
-      if (error) {
-        // If no row found, reset form
-        if (error.code !== "PGRST116") {
-          console.error("Error fetching log for date:", error);
-        }
-        resetForm();
-        return;
-      }
-
-      if (data) {
-        const d = data.data;
-        setSquat(normalizeSets(d.squat ?? emptyLiftSection()));
-        setBench(normalizeSets(d.bench ?? emptyLiftSection()));
-        setDeadlift(normalizeSets(d.deadlift ?? { warmup: [], work: [] }));
-        setPullups(
-          (d.pullups as SetEntry[])?.map((p) => ({
-            reps: p.reps,
-            sets: p.sets ?? 1,
-          })) || [{ reps: 0, sets: 1 }]
-        );
-        setOverhead(normalizeSets(d.overhead ?? emptyLiftSection()));
-        setClean(normalizeSets(d.power ?? emptyLiftSection()));
-        setNotes(d.notes ?? "");
-        setLocationId(data.location_id ?? "");
-      }
-    }
-
-    function resetForm() {
-      setSquat(emptyLiftSection());
-      setBench(emptyLiftSection());
-      setDeadlift({
-        warmup: [
-          { reps: 5, weight: 0, sets: 1 },
-          { reps: 3, weight: 0, sets: 1 },
-        ],
-        work: [{ reps: 5, weight: 0, sets: 1 }],
-      });
-      setPullups([{ reps: 0, sets: 1 }]);
-      setOverhead(emptyLiftSection());
-      setClean(emptyLiftSection());
-      setNotes("");
-      setLocationId("");
-    }
-
-    fetchLogForDate();
-  }, [datetime, user, activityId]);
+  // Picking a day that already has a session loads it for editing.
+  const editor = useLogEditor<LogRow>({
+    activityId,
+    datetime,
+    setDatetime,
+    onLoad: (log) => {
+      const d = log.data;
+      setSquat(normalizeSets(d.squat ?? emptyLiftSection()));
+      setBench(normalizeSets(d.bench ?? emptyLiftSection()));
+      setDeadlift(normalizeSets(d.deadlift ?? { warmup: [], work: [] }));
+      setPullups(
+        d.pullups?.map((p) => ({ reps: p.reps, sets: p.sets ?? 1 })) || [{ reps: 0, sets: 1 }]
+      );
+      setOverhead(normalizeSets(d.overhead ?? emptyLiftSection()));
+      // Saved as `clean`; `power` is read too in case any old rows used it.
+      setClean(normalizeSets(d.clean ?? d.power ?? emptyLiftSection()));
+      setNotes(d.notes ?? "");
+      setLocationId(log.location_id ?? "");
+    },
+    onReset: resetForm,
+  });
 
   // Normalize sets: ensure sets is at least 1 everywhere
   function normalizeSets(lift: LiftSection): LiftSection {
@@ -277,10 +227,8 @@ export default function Lifting() {
       validateWeights(overhead);
       validateWeights(clean);
 
-      const payload = {
-        user_id: user.id,
-        activity_id: activityId,
-        datetime: new Date(datetime).toISOString(),
+      await editor.save({
+        datetime,
         location_id: locationId || null,
         data: {
           squat: normalizeSets(squat),
@@ -294,14 +242,7 @@ export default function Lifting() {
           clean: normalizeSets(clean),
           notes,
         },
-      };
-
-      // Upsert on conflict (activity_id, datetime)
-      const { error } = await supabase
-        .from("logs")
-        .upsert(payload, { onConflict: "activity_id,datetime" });
-
-      if (error) throw error;
+      });
 
       alert("Lifting session logged!");
 
@@ -321,6 +262,17 @@ export default function Lifting() {
     } catch (error) {
       console.error("❌ Submission error:", error);
       alert("Failed to save log. Please check your inputs.");
+    }
+  };
+
+  const handleDelete = async (log: LogRow) => {
+    if (!window.confirm("Delete this session? This can't be undone.")) return;
+    try {
+      await editor.remove(log);
+      setLogs((prev) => prev.filter((l) => l.id !== log.id));
+    } catch (err) {
+      console.error("Delete error:", err);
+      alert("Failed to delete session.");
     }
   };
 
@@ -476,6 +428,13 @@ export default function Lifting() {
       <div>
         <h1 className="text-3xl font-bold mb-4">Log Lifting Session</h1>
         <form onSubmit={handleSubmit} className="space-y-6">
+          {editor.editing && (
+            <EditingBanner
+              datetime={editor.editing.datetime}
+              onNew={editor.startNew}
+              onDelete={() => handleDelete(editor.editing!)}
+            />
+          )}
           <input
             type="datetime-local"
             value={datetime}
@@ -692,6 +651,7 @@ export default function Lifting() {
                         {log.data.notes}
                       </div>
                     )}
+                    <LogRowActions onEdit={() => editor.startEdit(log)} onDelete={() => handleDelete(log)} />
                   </li>
                 ))}
             </ul>

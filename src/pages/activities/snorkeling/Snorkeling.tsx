@@ -3,19 +3,20 @@ import type { LatLngExpression } from "leaflet";
 import { format } from "date-fns";
 import { MapContainer, TileLayer, Marker, Tooltip } from "react-leaflet";
 import { supabase } from "../../../api/supabaseClient";
-import { useAuth } from "../../../context/AuthContext";
+import { useAuth, useActivityId } from "../../../context/AuthContext";
 import { currentDatetimeLocal } from "../../../lib/datetimeLocal";
 import { groupLogsByLocation, FitBoundsPoints } from "../../../lib/locationUtils";
 import StatisticsSection from "../../../components/StatisticsSection";
 import LocationSearchInput from "../../../components/LocationSearchInput";
+import { EditingBanner, LogRowActions } from "../../../components/LogEditControls";
+import { useLogEditor } from "../../../lib/useLogEditor";
 import { filterLogsByRange, type TimeRange } from "../../../components/TimeRangeFilter";
-
-const ACTIVITY_ID = "c9585467-e875-4b95-91fe-4263493854b0";
 
 import type { LocationRow, LogRow } from "./types";
 
 export default function Snorkeling() {
   const { user } = useAuth();
+  const activityId = useActivityId("snorkeling");
   const [showAddLocation, setShowAddLocation] = useState(false);
   const [range, setRange] = useState<TimeRange>("Max");
   const [datetime, setDatetime] = useState(currentDatetimeLocal);
@@ -54,9 +55,9 @@ export default function Snorkeling() {
     }
 
     try {
-      const { error } = await supabase.from("locations").insert({
+      const { data: created, error } = await supabase.from("locations").insert({
         user_id: user.id,
-        activity_id: ACTIVITY_ID,
+        activity_id: activityId,
         name: newLocationName,
         lat: parseFloat(newLat),
         lon: parseFloat(newLon),
@@ -64,7 +65,7 @@ export default function Snorkeling() {
 
       if (error) throw error;
 
-      setForm((f) => ({ ...f, location: newLocationName }));
+      setForm((f) => ({ ...f, location: created?.id ?? "" }));
       setNewLocationName("");
       setNewLat("");
       setNewLon("");
@@ -73,7 +74,7 @@ export default function Snorkeling() {
         .from("locations")
         .select("*")
         .eq("user_id", user.id)
-        .eq("activity_id", ACTIVITY_ID);
+        .eq("activity_id", activityId);
       if (data) setLocations(data);
     } catch (err) {
       console.error("Failed to add location:", err);
@@ -88,7 +89,7 @@ export default function Snorkeling() {
         .from("locations")
         .select("*")
         .eq("user_id", user.id)
-        .eq("activity_id", ACTIVITY_ID);
+        .eq("activity_id", activityId);
       if (error) {
         console.error("Error fetching locations:", error);
         setLocations([]);
@@ -97,7 +98,7 @@ export default function Snorkeling() {
       }
     }
     fetchAllLocations();
-  }, [user]);
+  }, [user, activityId]);
 
   useEffect(() => {
     async function fetchAllLogs() {
@@ -108,7 +109,7 @@ export default function Snorkeling() {
         .from("logs")
         .select("*")
         .eq("user_id", user.id)
-        .eq("activity_id", ACTIVITY_ID)
+        .eq("activity_id", activityId)
         .order("datetime", { ascending: true });
 
       if (error) {
@@ -121,77 +122,39 @@ export default function Snorkeling() {
       setLoading(false);
     }
     fetchAllLogs();
-  }, [user]);
+  }, [user, activityId]);
 
-  useEffect(() => {
-    async function fetchLogForDate() {
-      const selectedDate = new Date(datetime);
-      if (isNaN(selectedDate.getTime())) return;
-
-      const start = new Date(selectedDate);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(selectedDate);
-      end.setHours(23, 59, 59, 999);
-
-      const { data, error } = await supabase
-        .from("logs")
-        .select("*")
-        .eq("user_id", user?.id)
-        .eq("activity_id", ACTIVITY_ID)
-        .gte("datetime", start.toISOString())
-        .lte("datetime", end.toISOString())
-        .limit(1)
-        .maybeSingle();
-
-      if (error && error.code !== "PGRST116") {
-        console.error("Error fetching log:", error);
-        return;
-      }
-
-      if (data) {
-        setForm({
-          location: data.location || "",
-          duration: data.duration || 0,
-          notes: data.notes || "",
-        });
-      } else {
-        setForm({ location: "", duration: 0, notes: "" });
-      }
-    }
-    fetchLogForDate();
-  }, [datetime, user]);
+  // Picking a day that already has a session loads it for editing.
+  const editor = useLogEditor<LogRow>({
+    activityId,
+    datetime,
+    setDatetime,
+    onLoad: (log) =>
+      setForm({
+        location: log.location_id ?? "",
+        duration: log.data?.duration || 0,
+        notes: log.data?.notes || "",
+      }),
+    onReset: () => setForm({ location: "", duration: 0, notes: "" }),
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    if (!form.location) {
+      alert("Please select a location.");
+      return;
+    }
 
     try {
-      const { data: locMatch, error: locError } = await supabase
-        .from("locations")
-        .select("id")
-        .eq("user_id", user.id)
-        .eq("activity_id", ACTIVITY_ID)
-        .eq("name", form.location)
-        .single();
-
-      if (locError) throw locError;
-
-      const payload = {
-        user_id: user.id,
-        activity_id: ACTIVITY_ID,
-        datetime: new Date(datetime).toISOString(),
-        location_id: locMatch.id,
+      await editor.save({
+        datetime,
+        location_id: form.location,
         data: {
           duration: form.duration,
           notes: form.notes,
         },
-      };
-
-      const { error } = await supabase
-        .from("logs")
-        .upsert(payload, { onConflict: "activity_id,datetime" });
-
-      if (error) throw error;
+      });
 
       alert("Snorkeling session logged!");
 
@@ -199,13 +162,24 @@ export default function Snorkeling() {
         .from("logs")
         .select("*")
         .eq("user_id", user.id)
-        .eq("activity_id", ACTIVITY_ID)
+        .eq("activity_id", activityId)
         .order("datetime", { ascending: true });
 
       if (!fetchError && updatedLogs) setLogs(updatedLogs);
     } catch (err) {
       console.error("Submission error:", err);
       alert("Failed to save log. Please check your inputs.");
+    }
+  };
+
+  const handleDelete = async (log: LogRow) => {
+    if (!window.confirm("Delete this session? This can't be undone.")) return;
+    try {
+      await editor.remove(log);
+      setLogs((prev) => prev.filter((l) => l.id !== log.id));
+    } catch (err) {
+      console.error("Delete error:", err);
+      alert("Failed to delete session.");
     }
   };
 
@@ -225,6 +199,13 @@ export default function Snorkeling() {
           onSubmit={handleSubmit}
           className="space-y-4 bg-slate-800 p-6 rounded-xl shadow-md"
         >
+          {editor.editing && (
+            <EditingBanner
+              datetime={editor.editing.datetime}
+              onNew={editor.startNew}
+              onDelete={() => handleDelete(editor.editing!)}
+            />
+          )}
           <div>
             <label className="block mb-1">Date</label>
             <input
@@ -244,7 +225,7 @@ export default function Snorkeling() {
             >
               <option value="">Select location...</option>
               {locations.map((loc) => (
-                <option key={loc.name} value={loc.name}>
+                <option key={loc.id} value={loc.id}>
                   {loc.name}
                 </option>
               ))}
@@ -352,6 +333,7 @@ export default function Snorkeling() {
                         {log.data.notes}
                       </div>
                     )}
+                    <LogRowActions onEdit={() => editor.startEdit(log)} onDelete={() => handleDelete(log)} />
                   </li>
                 ))}
             </ul>

@@ -5,10 +5,9 @@ import { format, formatDistanceToNow } from "date-fns";
 import Card from "../../../components/Card"
 
 import { supabase } from "../../../api/supabaseClient";
+import { useActivityId } from "../../../context/AuthContext";
 
 // Put the activity ID from the activites table here
-const ACTIVITY_ID = "";
-
 import type { LocationRow, LogRow } from "./types";
 
 function FitToMarker({ coordinates }: { coordinates: [number, number] }) {
@@ -20,6 +19,7 @@ function FitToMarker({ coordinates }: { coordinates: [number, number] }) {
 }
 
 export default function GenericingHomeCard() {
+  const activityId = useActivityId("generic");
   const [userId, setUserId] = useState<string | null>(null);
   const [latest, setLatest] = useState<LogRow>();
   const [latestLocation, setLatestLocation] = useState<LocationRow>();
@@ -46,13 +46,17 @@ export default function GenericingHomeCard() {
         .from("logs")
         .select("*")
         .eq("user_id", userId)
-        .eq("activity_id", ACTIVITY_ID)
+        .eq("activity_id", activityId)
         .order("datetime", { ascending: false })
         .limit(1)
-        .single();
+        .maybeSingle();
 
       if (logError) {
         console.error("Error fetching latest log:", logError);
+        return;
+      }
+      // No logs yet for this activity.
+      if (!log) {
         return;
       }
 
@@ -74,7 +78,7 @@ export default function GenericingHomeCard() {
     };
 
     fetchLatestLog();
-  }, [userId]);
+  }, [userId, activityId]);
 
   const formattedDatetime = latest?.datetime
     ? format(new Date(latest.datetime), "MMMM d, yyyy")

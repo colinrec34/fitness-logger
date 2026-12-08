@@ -12,11 +12,10 @@ import polyline from "@mapbox/polyline";
 import { format } from "date-fns";
 
 import { supabase } from "../../../api/supabaseClient";
-import { useAuth } from "../../../context/AuthContext";
+import { metersToFeet } from "../../../lib/units";
+import { useAuth, useActivityId } from "../../../context/AuthContext";
 import StatisticsSection from "../../../components/StatisticsSection";
 import { filterLogsByRange, type TimeRange } from "../../../components/TimeRangeFilter";
-
-const ACTIVITY_ID = "a2fb0a80-f149-4761-a339-aeb282ba06a9";
 
 import type { LogRow } from "./types";
 
@@ -58,6 +57,7 @@ const FitBounds = ({ route }: { route: [number, number][] }) => {
 };
 
 export default function Hiking() {
+  const activityId = useActivityId("hiking");
   const { user } = useAuth();
   const [logs, setLogs] = useState<LogRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -87,7 +87,7 @@ export default function Hiking() {
         .from("logs")
         .select("*")
         .eq("user_id", user.id)
-        .eq("activity_id", ACTIVITY_ID)
+        .eq("activity_id", activityId)
         .order("datetime", { ascending: false });
 
       if (error) {
@@ -100,7 +100,7 @@ export default function Hiking() {
       setLoading(false);
     }
     fetchAllLogs();
-  }, [user]);
+  }, [user, activityId]);
 
   const filteredLogs = filterLogsByRange(logs, range, (log) => log.datetime);
 
@@ -145,7 +145,7 @@ export default function Hiking() {
                 </h2>
                 <p className="text-sm text-gray-300">
                   {metersToMiles(log.data.distance).toFixed(2)} mi ·{" "}
-                  {log.data.total_elevation_gain?.toFixed(0)} ft ·{" "}
+                  {metersToFeet(log.data.total_elevation_gain ?? 0).toFixed(0)} ft ·{" "}
                   {formatDuration(movingSeconds(log.data))} ·{" "}
                   {formatPace(
                     movingSeconds(log.data),
@@ -194,7 +194,7 @@ export default function Hiking() {
             computeStats={(filtered) => [
               { label: "Total Hikes", value: filtered.length },
               { label: "Total Distance", value: `${metersToMiles(filtered.reduce((s, l) => s + l.data.distance, 0)).toFixed(2)} mi` },
-              { label: "Total Elevation Gain", value: `${filtered.reduce((s, l) => s + l.data.total_elevation_gain, 0).toFixed(0)} ft` },
+              { label: "Total Elevation Gain", value: `${metersToFeet(filtered.reduce((s, l) => s + (l.data.total_elevation_gain ?? 0), 0)).toFixed(0)} ft` },
             ]}
           />
 
@@ -230,7 +230,7 @@ export default function Hiking() {
                                 {metersToMiles(log.data.distance)?.toFixed(2)} mi
                               </p>
                               <p>
-                                {log.data.total_elevation_gain?.toFixed(0)} ft
+                                {metersToFeet(log.data.total_elevation_gain ?? 0).toFixed(0)} ft
                               </p>
                               <p>{formatDuration(movingSeconds(log.data))}</p>
                               <p>

@@ -5,8 +5,7 @@ import { format, formatDistanceToNow } from "date-fns";
 import Card from "../../../components/Card";
 
 import { supabase } from "../../../api/supabaseClient";
-const ACTIVITY_ID = "0ddcfe52-2da0-47b6-a44a-e282f54ac21d";
-
+import { useActivityId } from "../../../context/AuthContext";
 import type { LocationRow, LogRow } from "./types";
 
 function FitToMarker({ coordinates }: { coordinates: [number, number] }) {
@@ -18,6 +17,7 @@ function FitToMarker({ coordinates }: { coordinates: [number, number] }) {
 }
 
 export default function SurfProgress() {
+  const activityId = useActivityId("surfing");
   const [userId, setUserId] = useState<string | null>(null);
   const [latest, setLatest] = useState<LogRow>();
   const [latestLocation, setLatestLocation] = useState<LocationRow>();
@@ -44,13 +44,17 @@ export default function SurfProgress() {
         .from("logs")
         .select("*")
         .eq("user_id", userId)
-        .eq("activity_id", ACTIVITY_ID)
+        .eq("activity_id", activityId)
         .order("datetime", { ascending: false })
         .limit(1)
-        .single();
+        .maybeSingle();
 
       if (logError) {
         console.error("Error fetching latest log:", logError);
+        return;
+      }
+      // No logs yet for this activity.
+      if (!log) {
         return;
       }
 
@@ -73,7 +77,7 @@ export default function SurfProgress() {
     };
 
     fetchLatestLog();
-  }, [userId]);
+  }, [userId, activityId]);
 
   const formattedDatetime = latest?.datetime
     ? format(new Date(latest.datetime), "MMMM d, yyyy")

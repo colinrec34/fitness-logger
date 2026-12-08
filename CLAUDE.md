@@ -29,10 +29,11 @@ hook the instant `main` is pushed, independent of whether CI has finished.
 ### On-course HTTPS access
 
 `fitness.home` (the nginx vhost, `deploy/nginx-fitness.conf`) is plain HTTP
-and LAN-only. For live on-course use (golf's "Start a round" GPS shot
-tracking — see below), the app also needs to be reachable off-LAN over a
-secure context, since browsers refuse `navigator.geolocation` outside HTTPS.
-That's served by `tailscale serve --bg --https=443 http://127.0.0.1:3002` on
+and LAN-only. Golf's live "Start a round" GPS shot tracking is parked on the
+`feature/golf-live-tracking` branch (not in `main`); it needs the app
+reachable off-LAN over a secure context, since browsers refuse
+`navigator.geolocation` outside HTTPS. That access is still set up, and is
+also how to reach the app away from home: it's served by `tailscale serve --bg --https=443 http://127.0.0.1:3002` on
 the home server (tailnet-only, not exposed publicly — see `tailscale serve
 status`), reachable at `https://colinrecker.tailaff13d.ts.net/` from any
 device signed into the same tailnet. Tailscale manages the cert lifecycle
@@ -55,7 +56,7 @@ itself; there's nothing to renew manually and no nginx involvement. Requires
 
 The `/settings` page (`src/pages/Settings.tsx`) reorders activities in the UI: it calls `PUT /api/activities/order` with the full slug list, which renumbers placements to `row=index, col=0` in a transaction (shifting rows first to dodge the `(user_id, placement_row, placement_col)` unique constraint), then refreshes `AuthContext` so navbar and cards update immediately.
 
-This means adding a new activity requires: a row in the `activities` table, a component registered in `activityComponents`, and a hardcoded `ACTIVITY_ID` UUID in that component matching the DB row.
+This means adding a new activity requires: a row in the `activities` table (per user) and a component registered in `activityComponents` + `cardComponents`. Components never hardcode an activity id: each user has their own rows, so pages and cards resolve theirs with `useActivityId(slug)` from `AuthContext`. `AuthContext` waits for the activity list before clearing `loading` (routes depend on it) and exposes `activitiesError` if it can't be loaded.
 
 ### Database tables
 
@@ -65,13 +66,15 @@ This means adding a new activity requires: a row in the `activities` table, a co
 
 - `schedules` — versioned weekly workout plan: `effective_from` (date), `timezone` (IANA), `days` (JSON, ISO weekday `"1"`–`"7"` → `"rest"` | `"any"` | `[slugs]`). One row per edit day; see "Weekly schedule" below.
 
-All writes use `upsert` with `onConflict: "activity_id,datetime"` so re-submitting the same date overwrites rather than duplicates.
+`POST /api/logs` upserts on `(activity_id, datetime)` (the exact instant). Editing goes through `PATCH /api/logs/:id` and `DELETE /api/logs/:id` instead: manual-entry pages use `useLogEditor` (`src/lib/useLogEditor.ts`), which loads the existing log when a day that has one is picked (adopting its time), so saving updates that log by id rather than writing a second one a few minutes apart. `EditingBanner` / `LogRowActions` (`src/components/LogEditControls.tsx`) are the shared edit/delete UI.
+
+`PATCH /api/activities/:id` merges `settings` into the existing object (send a key as `null` to drop it) rather than replacing it.
 
 ### Two activity patterns
 
 **Read-only route pages** (running, hiking): display run/hike logs from the DB with polyline-encoded routes rendered via react-leaflet + `@mapbox/polyline`. (These previously auto-synced from Strava via a Supabase edge function; the Strava sync was removed when the API was blocked. New runs/hikes now arrive via the Health Auto Export ingest — see below.)
 
-**Manual-entry with locations** (surfing, skiing, golfing, snorkeling, basketball, volleyball, tennis): Two-column layout — left is a form + session history, right is `StatisticsSection` + a Leaflet map with markers per saved location. Changing the date picker pre-populates the form from any existing log for that day. Locations are stored in the `locations` table and selected via dropdown; new ones can be added inline with lat/lon.
+**Manual-entry with locations** (surfing, skiing, golfing, snorkeling, basketball, volleyball, tennis): Two-column layout — left is a form + session history, right is `StatisticsSection` + a Leaflet map with markers per saved location. Changing the date picker pre-populates the form from any existing log for that day. Locations are stored in the `locations` table and selected via dropdown (the form holds the location id); new ones can be added inline via place search. Golf additionally stores holes/pars per course in `locations.data` and has a manual per-hole scorecard.
 
 **Manual-entry without locations** (weight, lifting): Weight is a simple time-series chart. Lifting is the most complex page — tracks six lifts (squat, bench, deadlift, pullups, overhead press, power clean) each with warmup and working sets (reps × weight × sets), renders per-lift line charts using recharts.
 
@@ -80,7 +83,8 @@ All writes use `upsert` with `onConflict: "activity_id,datetime"` so re-submitti
 - `StatisticsSection` (`src/components/StatisticsSection.tsx`) — generic stats card; takes a `computeStats` callback and wires it to `TimeRangeFilter`
 - `TimeRangeFilter` / `filterLogsByRange` (`src/components/TimeRangeFilter.tsx`) — range buttons (1d/5d/1m/6m/YTD/1y/5y/Max) + filter function; used across all activity pages
 - `groupLogsByLocation` / `FitBoundsPoints` (`src/lib/locationUtils.tsx`) — groups logs by their `location_id` for map marker tooltips; `FitBoundsPoints` auto-fits a Leaflet map to a set of points
-- `currentDatetimeLocal` (`src/lib/datetimeLocal.ts`) — returns current datetime formatted for `<input type="datetime-local">`
+- `currentDatetimeLocal` / `toDatetimeLocal` (`src/lib/datetimeLocal.ts`) — format now / any instant for `<input type="datetime-local">`
+- `metersToFeet` (`src/lib/units.ts`) — run/hike `total_elevation_gain` is stored in metres (as the ingest writes it) and converted at display
 
 ### Weekly schedule
 

@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { Prisma } from '@prisma/client'
 import prisma from '../lib/prisma.js'
 import { authenticate } from '../middleware/auth.js'
 
@@ -78,6 +79,18 @@ router.patch('/:id', async (req, res, next) => {
     const existing = await prisma.activity.findFirst({ where: { id: req.params.id, user_id: req.userId } })
     if (!existing) return res.status(404).json({ error: 'Activity not found' })
     const { display_name, is_active, placement_row, placement_col, settings } = req.body
+    // Settings hold unrelated keys (counts_as_workout, per-activity options),
+    // so a PATCH merges into them; send a key as null to remove it, or
+    // settings: null to clear everything.
+    let mergedSettings = settings
+    if (settings && typeof settings === 'object' && !Array.isArray(settings)) {
+      const base = existing.settings && typeof existing.settings === 'object' && !Array.isArray(existing.settings) ? existing.settings : {}
+      mergedSettings = Object.fromEntries(Object.entries({ ...base, ...settings }).filter(([, v]) => v !== null))
+    } else if (settings === null) {
+      mergedSettings = Prisma.DbNull
+    } else if (settings !== undefined) {
+      return res.status(400).json({ error: 'settings must be an object or null' })
+    }
     const activity = await prisma.activity.update({
       where: { id: req.params.id },
       data: {
@@ -85,7 +98,7 @@ router.patch('/:id', async (req, res, next) => {
         ...(is_active !== undefined && { is_active }),
         ...(placement_row !== undefined && { placement_row }),
         ...(placement_col !== undefined && { placement_col }),
-        ...(settings !== undefined && { settings }),
+        ...(settings !== undefined && { settings: mergedSettings }),
       },
     })
     res.json(activity)

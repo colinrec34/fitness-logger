@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import Card from "../../../components/Card";
 import { format, formatDistanceToNow } from "date-fns";
 import { supabase } from "../../../api/supabaseClient";
+import { useActivityId } from "../../../context/AuthContext";
 
 import type { LogRow } from "./types";
 
@@ -16,7 +17,7 @@ function estimateSessionsToGoal(
 
 export default function LiftProgress() {
   const [userId, setUserId] = useState<string | null>(null);
-  const [activityId, setActivityId] = useState<string | null>(null);
+  const activityId = useActivityId("lifting");
   const [logs, setLogs] = useState<LogRow[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -43,25 +44,6 @@ export default function LiftProgress() {
 
     getUser();
   }, []);
-
-  // Resolve this user's own "lifting" activity id (each user has their own
-  // activities row/id, so this can't be a hardcoded constant).
-  useEffect(() => {
-    async function fetchActivityId() {
-      if (!userId) return;
-      const { data, error } = await supabase
-        .from("activities")
-        .select("id")
-        .eq("slug", "lifting")
-        .single();
-      if (error) {
-        console.error("Error fetching lifting activity id:", error);
-        return;
-      }
-      setActivityId(data?.id ?? null);
-    }
-    fetchActivityId();
-  }, [userId]);
 
   // Fetching all logs
   useEffect(() => {
