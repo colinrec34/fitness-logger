@@ -19,6 +19,11 @@ export default function Navbar() {
         <Link to="/" className="font-bold text-yellow-400 shrink-0">
           Dashboard
         </Link>
+        {user && (
+          <Link to="/trends" className="hover:text-yellow-300 transition shrink-0">
+            Trends
+          </Link>
+        )}
         {navActivities.map((activity) => (
           <Link
             key={activity.slug}

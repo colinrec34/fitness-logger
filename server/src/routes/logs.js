@@ -72,6 +72,29 @@ router.get('/latest', async (req, res, next) => {
   }
 })
 
+// GET /api/logs/timeline?from=ISO[&to=ISO]: when the caller logged what,
+// across all activities, as [{ slug, datetime }] oldest first and without the
+// log bodies. The Trends page builds its calendar and volume charts from it.
+router.get('/timeline', async (req, res, next) => {
+  try {
+    const from = parseDatetime(req.query.from)
+    if (!from) return res.status(400).json({ error: 'from is required and must be a valid date' })
+    let to
+    if (req.query.to !== undefined) {
+      to = parseDatetime(req.query.to)
+      if (!to) return res.status(400).json({ error: 'to is not a valid date' })
+    }
+    const rows = await prisma.log.findMany({
+      where: { user_id: req.userId, datetime: { gte: from, ...(to && { lte: to }) } },
+      select: { datetime: true, activity: { select: { slug: true } } },
+      orderBy: { datetime: 'asc' },
+    })
+    res.json(rows.map((r) => ({ slug: r.activity.slug, datetime: r.datetime })))
+  } catch (err) {
+    next(err)
+  }
+})
+
 // A location may only be attached if it is the caller's own. Returns an error
 // string, or null when location_id is absent/valid.
 async function locationError(userId, locationId) {

@@ -37,7 +37,7 @@ const TYPES = [
   { slug: "tennis", display_name: "Tennis" },
 ];
 
-export function installFakeApi(seed: { logs?: FakeLog[]; locations?: FakeLocation[]; activities?: FakeActivity[] } = {}) {
+export function installFakeApi(seed: { logs?: FakeLog[]; locations?: FakeLocation[]; activities?: FakeActivity[]; adherence?: unknown } = {}) {
   const activities = [...(seed.activities ?? [])];
   const logs = [...(seed.logs ?? [])];
   const locations = [...(seed.locations ?? [])];
@@ -91,6 +91,18 @@ export function installFakeApi(seed: { logs?: FakeLog[]; locations?: FakeLocatio
     if (path === "/schedule" && method === "GET") {
       return respond(200, { schedule: null, workout_activities: [] });
     }
+    if (path === "/logs/timeline") {
+      const from = url.searchParams.get("from")!;
+      const slugOf = (id: string) => activities.find((a) => a.id === id)?.slug ?? id.replace(/^act-/, "");
+      return respond(
+        200,
+        logs
+          .filter((l) => l.datetime >= from)
+          .sort((a, b) => a.datetime.localeCompare(b.datetime))
+          .map((l) => ({ slug: slugOf(l.activity_id), datetime: l.datetime }))
+      );
+    }
+    if (path === "/schedule/adherence") return respond(200, seed.adherence ?? { timezone: null, today: null, days: [], currentStreak: 0, bestStreak: 0 });
     if (path === "/logs" && method === "GET") {
       const q = url.searchParams;
       let rows = logs.filter((l) => l.activity_id === q.get("activity_id"));

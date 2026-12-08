@@ -183,6 +183,15 @@ export async function latestLog<D = Record<string, unknown>>(activityId: string)
 // Most recent log time per activity slug, newest first.
 export const latestLogTimes = () => apiFetch<{ slug: string; datetime: string }[]>("/logs/latest");
 
+// When the caller logged what, across all activities (no log bodies).
+export interface TimelineEntry {
+  slug: string;
+  datetime: string;
+}
+
+export const listTimeline = (from: Date) =>
+  apiFetch<TimelineEntry[]>(`/logs/timeline?from=${encodeURIComponent(from.toISOString())}`);
+
 export interface LogInput {
   datetime: string;
   location_id?: string | null;

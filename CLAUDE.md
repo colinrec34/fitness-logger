@@ -102,6 +102,10 @@ In the form (`LiftCard`), each lift starts collapsed showing the last session's 
 
 Feedback to the user goes through `toast.success` / `toast.error` (`src/lib/toast.ts`, rendered by `<Toaster />` in `App.tsx`), not `alert()`. Deletes still use `window.confirm`.
 
+### Trends
+
+`/trends` (`src/pages/Trends.tsx`, linked in the navbar) shows the past year of workouts: a calendar heatmap, sessions per activity for the last 12 weeks or months, and weekly schedule adherence. It reads `GET /api/logs/timeline?from=ISO[&to=ISO]`, which returns `[{slug, datetime}]` for every activity without log bodies (`useTimeline`), and `GET /api/schedule/adherence` for the past 52 weeks. The calculations are pure functions in `src/lib/trends.ts` (`heatmapWeeks`, `volumeBuckets`, `weeklyAdherence`, `movingAverage`), bucketed by the browser's local day with weeks starting Monday. Only activities that count as a workout (`countsAsWorkout` in `src/api/client.ts`, mirroring the server) are included. The weight chart draws a 7-day `movingAverage` over the weigh-ins. Chart colours on this page were validated for the slate-800 card surface: activities take the `SERIES` colours in Settings order, with any past the seventh folded into "Other".
+
 ### Shared utilities
 
 - `StatisticsSection` (`src/components/StatisticsSection.tsx`) — generic stats card; takes a `computeStats` callback and wires it to `TimeRangeFilter`

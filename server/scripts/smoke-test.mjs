@@ -112,6 +112,18 @@ async function main() {
     "latest log time per activity is reported by slug"
   );
 
+  res = await fetch(`${BASE}/api/logs/timeline?from=${encodeURIComponent(new Date(Date.parse(datetime) - 1000).toISOString())}`, { headers: auth });
+  const timeline = await res.json();
+  assert(
+    res.status === 200 && timeline.length === 1 && timeline[0].slug === "golfing" && new Date(timeline[0].datetime).toISOString() === datetime,
+    "GET /api/logs/timeline lists slug and time without log bodies"
+  );
+  assert(!("data" in timeline[0]), "timeline rows carry no log data");
+  res = await fetch(`${BASE}/api/logs/timeline?from=${encodeURIComponent(new Date(Date.parse(datetime) + 1000).toISOString())}`, { headers: auth });
+  assert((await res.json()).length === 0, "timeline respects from");
+  res = await fetch(`${BASE}/api/logs/timeline`, { headers: auth });
+  assert(res.status === 400, "timeline requires from");
+
   res = await fetch(`${BASE}/api/schedule`, { headers: auth });
   assert(res.status === 200, "GET /api/schedule returns 200");
   const initial = await res.json();

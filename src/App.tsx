@@ -14,6 +14,7 @@ import Settings from "./pages/Settings";
 import NotFound from "./pages/NotFound";
 
 import Toaster from "./components/Toaster";
+import Trends from "./pages/Trends";
 import { activityPages } from "./pages/activities/registry";
 
 export default function App() {
@@ -54,6 +55,14 @@ export default function App() {
                   element={
                     <ProtectedRoute>
                       <Home />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/trends"
+                  element={
+                    <ProtectedRoute>
+                      <Trends />
                     </ProtectedRoute>
                   }
                 />

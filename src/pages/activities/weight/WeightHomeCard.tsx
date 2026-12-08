@@ -2,6 +2,7 @@ import { useState } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   LineChart,
+  Legend,
   Line,
   XAxis,
   YAxis,
@@ -16,6 +17,7 @@ import TimeRangeFilter, {
 
 import { useLogs } from "../../../api/hooks";
 import { useActivityId } from "../../../context/AuthContext";
+import { movingAverage } from "../../../lib/trends";
 import type { WeightLogData } from "./types";
 
 export default function WeightProgress() {
@@ -41,11 +43,18 @@ export default function WeightProgress() {
     );
   }
 
-  const filteredLogs = filterLogsByRange(logs, range, (log) => log.datetime);
-
-  const chartData = filteredLogs.map((log) => ({
-    date: format(new Date(log.datetime), "MMMM d, yyyy"),
-    weight: log.data.weight,
+  // The trend is computed over the full history, then cut to the range, so
+  // the start of a short range still averages the days before it.
+  const trend = movingAverage(
+    [...logs]
+      .sort((a, b) => a.datetime.localeCompare(b.datetime))
+      .map((log) => ({ time: Date.parse(log.datetime), value: log.data.weight, datetime: log.datetime })),
+    7
+  );
+  const chartData = filterLogsByRange(trend, range, (p) => p.datetime).map((p) => ({
+    date: format(new Date(p.datetime), "MMMM d, yyyy"),
+    weight: p.value,
+    average: p.average,
   }));
 
   const sortedLogs = [...logs].sort((a, b) =>
@@ -84,18 +93,15 @@ export default function WeightProgress() {
                 active && payload && payload.length ? (
                   <div className="bg-slate-600 p-3 rounded text-sm text-white shadow">
                     <p className="font-semibold">Date: {label}</p>
-                    <p>Weight: {payload[0].value} lbs</p>
+                    <p>Weight: {payload[0].payload.weight} lbs</p>
+                    <p>7-day average: {payload[0].payload.average} lbs</p>
                   </div>
                 ) : null
               }
             />
-            <Line
-              type="monotone"
-              dataKey="weight"
-              stroke="#10b981"
-              strokeWidth={2}
-              dot={false}
-            />
+            <Legend wrapperStyle={{ fontSize: 12 }} formatter={(value) => <span className="text-gray-200">{value}</span>} />
+            <Line type="monotone" name="Each weigh-in" dataKey="weight" stroke="#64748b" strokeWidth={1} dot={false} />
+            <Line type="monotone" name="7-day average" dataKey="average" stroke="#338ced" strokeWidth={2} dot={false} />
           </LineChart>
         </ResponsiveContainer>
       </div>

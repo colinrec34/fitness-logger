@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { latestLog, latestLogTimes, listLocations, listLogs } from "./client";
+import { latestLog, latestLogTimes, listLocations, listLogs, listTimeline } from "./client";
 import type { LocationRow, LogRow } from "./client";
 
 // Every log query key starts with "logs", so one invalidation after a write
@@ -8,6 +8,8 @@ export const keys = {
   logs: (activityId: string) => ["logs", activityId, "all"] as const,
   latestLog: (activityId: string) => ["logs", activityId, "latest"] as const,
   latestTimes: ["logs", "latest-times"] as const,
+  timeline: (fromIso: string) => ["logs", "timeline", fromIso] as const,
+  adherenceRange: (from: string, to: string) => ["schedule", "adherence", from, to] as const,
   locations: (activityId: string) => ["locations", activityId] as const,
   allLocations: ["locations", "all"] as const,
   adherence: ["schedule", "adherence"] as const,
@@ -29,6 +31,11 @@ export function useLatestLog<D = Record<string, unknown>>(activityId: string) {
     queryFn: () => latestLog<D>(activityId),
     enabled: !!activityId,
   });
+}
+
+// Every log's activity and time since `from` (pass a stable Date).
+export function useTimeline(from: Date) {
+  return useQuery({ queryKey: keys.timeline(from.toISOString()), queryFn: () => listTimeline(from) });
 }
 
 export function useLatestLogTimes() {
