@@ -12,12 +12,13 @@ import { keys, useLogs, useSlimLogs, useTimeline } from "../../api/hooks";
 import { getAdherence } from "../../api/schedule";
 import type { Adherence } from "../../api/schedule";
 import { useAuth } from "../../context/AuthContext";
+import { formatPace } from "../../lib/format";
 import { heatmapWeeks, windowStart } from "../../lib/trends";
 
 import { liftHistory, liftRecords, unitFor } from "../../pages/activities/lifting/lifts";
 import { useLifts } from "../../pages/activities/lifting/useLifts";
 import type { LiftingLogData } from "../../pages/activities/lifting/types";
-import { routeRecords } from "../../pages/activities/route/records";
+import { routeRecords, weeklyGoal, weeklyMiles } from "../../pages/activities/route/records";
 import { routeConfigs } from "../../pages/activities/route/types";
 import type { RouteConfig, RouteLogData } from "../../pages/activities/route/types";
 import { sessionConfigs } from "../../pages/activities/session/config";
@@ -127,6 +128,10 @@ function WeightPanel({ activity }: { activity: Activity }) {
 function RoutePanel({ activity, config }: { activity: Activity; config: RouteConfig }) {
   const logs = useSlimLogs<RouteLogData>(activity.id);
   const records = useMemo(() => routeRecords(logs.data ?? []), [logs.data]);
+  const thisWeek = useMemo(() => weeklyMiles(logs.data ?? [], new Date(), 1)[0].miles, [logs.data]);
+  const goal = weeklyGoal(activity.settings);
+  // The longest distance with a pace record: the most telling one to show.
+  const pace = config.pace ? [...records.fastest].reverse().find((f) => f.record) : undefined;
   const noun = config.plural.toLowerCase();
   const counted = (n: number) => `${n} ${n === 1 ? config.singular.toLowerCase() : noun}`;
 
@@ -140,12 +145,14 @@ function RoutePanel({ activity, config }: { activity: Activity; config: RouteCon
         <Note>No {noun} recorded yet.</Note>
       ) : (
         <Stats>
+          <Stat label="This week" value={`${thisWeek.toFixed(1)} mi`} hint={goal ? `of ${goal} mi goal` : "no goal set"} />
           <Stat label="This year" value={`${records.thisYear.miles.toFixed(1)} mi`} hint={counted(records.thisYear.count)} />
           <Stat label="All time" value={`${whole(records.allTime.miles)} mi`} hint={counted(records.allTime.count)} />
-          <Stat label="Total time" value={`${(records.allTime.seconds / 3600).toFixed(1)} hrs`} />
           <Stat label="Total climb" value={`${whole(records.allTime.feet)} ft`} hint={`${whole(records.thisYear.feet)} ft this year`} />
           {records.longest && <Stat label={`Longest ${config.singular.toLowerCase()}`} value={`${records.longest.value.toFixed(2)} mi`} hint={day(records.longest.date)} />}
           {records.mostClimb && <Stat label="Most climb" value={`${whole(records.mostClimb.value)} ft`} hint={day(records.mostClimb.date)} />}
+          {records.biggestWeek && <Stat label="Biggest week" value={`${records.biggestWeek.miles.toFixed(1)} mi`} />}
+          {pace?.record && <Stat label={`Best pace, ${pace.label}+`} value={formatPace(pace.record.value, 1)} hint={day(pace.record.date)} />}
         </Stats>
       )}
     </Panel>

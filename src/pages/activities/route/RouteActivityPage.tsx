@@ -12,12 +12,13 @@ import LazyMount from "../../../components/LazyMount";
 import StatisticsSection from "../../../components/StatisticsSection";
 import { filterLogsByRange, type TimeRange } from "../../../components/TimeRangeFilter";
 
+import RouteInsights from "./RouteInsights";
 import { decodeRoute, RouteMap, routeNumbers } from "./routeUtils";
 import type { RouteConfig, RouteLogData } from "./types";
 
 // Read-only page for GPS-tracked activities (runs, hikes) that arrive through
 // the Health Auto Export ingest: one card per outing with its route, plus
-// totals and a map of start points.
+// records and trends, totals and a map of start points.
 export default function RouteActivityPage({ config }: { config: RouteConfig }) {
   const activityId = useActivityId(config.slug);
   const logsQuery = useLogs<RouteLogData>(activityId);
@@ -52,6 +53,8 @@ export default function RouteActivityPage({ config }: { config: RouteConfig }) {
   return (
     <div className="p-6">
       <h1 className="text-3xl font-bold mb-4">{config.plural}</h1>
+
+      <RouteInsights config={config} logs={logs} onSelect={scrollToLog} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="overflow-y-auto max-h-[calc(100vh-150px)] pr-2 space-y-6 scroll-hide">

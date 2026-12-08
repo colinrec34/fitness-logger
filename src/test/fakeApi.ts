@@ -108,7 +108,12 @@ export function installFakeApi(seed: { logs?: FakeLog[]; locations?: FakeLocatio
         logs
           .filter((l) => l.datetime >= from)
           .sort((a, b) => a.datetime.localeCompare(b.datetime))
-          .map((l) => ({ slug: slugOf(l.activity_id), datetime: l.datetime }))
+          .map((l) => {
+            const d = l.data as Record<string, number | undefined>;
+            const minutes = d.duration_min ?? d.duration;
+            const seconds = d.moving_time ?? d.elapsed_time ?? (minutes ? minutes * 60 : undefined);
+            return { slug: slugOf(l.activity_id), datetime: l.datetime, ...(d.distance ? { meters: d.distance } : {}), ...(seconds ? { seconds } : {}) };
+          })
       );
     }
     if (path === "/schedule/adherence") return respond(200, seed.adherence ?? { timezone: null, today: null, days: [], currentStreak: 0, bestStreak: 0 });

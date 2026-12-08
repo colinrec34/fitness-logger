@@ -119,6 +119,18 @@ async function main() {
     "GET /api/logs/timeline lists slug and time without log bodies"
   );
   assert(!("data" in timeline[0]), "timeline rows carry no log data");
+  assert(!("meters" in timeline[0]) && !("seconds" in timeline[0]), "a log without distance or duration has neither on the timeline");
+  {
+    // Distance and duration come through for logs that have them.
+    const at = "2019-03-01T10:00:00.000Z";
+    for (const [offset, data] of [[0, { distance: 5000, moving_time: 1500, elapsed_time: 1600 }], [1, { duration_min: 45 }], [2, { duration: 30, distance: "far" }]]) {
+      await fetch(`${BASE}/api/logs`, { method: "POST", headers: auth, body: JSON.stringify({ activity_id: tennis.id, datetime: new Date(Date.parse(at) + offset * 60000).toISOString(), data }) });
+    }
+    const rows = await (await fetch(`${BASE}/api/logs/timeline?from=${encodeURIComponent(at)}&to=${encodeURIComponent("2019-03-02T00:00:00.000Z")}`, { headers: auth })).json();
+    assert(rows.length === 3 && rows[0].meters === 5000 && rows[0].seconds === 1500, "timeline carries a run's distance and moving time");
+    assert(rows[1].seconds === 2700 && !("meters" in rows[1]), "timeline converts a session's minutes to seconds");
+    assert(rows[2].seconds === 1800 && !("meters" in rows[2]), "timeline ignores a non-numeric distance");
+  }
   res = await fetch(`${BASE}/api/logs/timeline?from=${encodeURIComponent(new Date(Date.parse(datetime) + 1000).toISOString())}`, { headers: auth });
   assert((await res.json()).length === 0, "timeline respects from");
   res = await fetch(`${BASE}/api/logs/timeline`, { headers: auth });
@@ -173,8 +185,10 @@ async function main() {
   });
   const slim = await (await fetch(`${BASE}/api/logs?activity_id=${tennis.id}&slim=1`, { headers: auth })).json();
   const full = await (await fetch(`${BASE}/api/logs?activity_id=${tennis.id}`, { headers: auth })).json();
-  assert(slim[0].data.distance === 5000 && !("map" in slim[0].data), "slim=1 drops data.map and keeps the rest");
-  assert(full[0].data.map?.summary_polyline === "abc", "without slim the route is returned");
+  // Tennis has other logs by now; pick the one posted above.
+  const posted = (rows) => rows.find((r) => new Date(r.datetime).toISOString() === "2020-01-01T00:00:00.000Z");
+  assert(posted(slim)?.data.distance === 5000 && !("map" in posted(slim).data), "slim=1 drops data.map and keeps the rest");
+  assert(posted(full)?.data.map?.summary_polyline === "abc", "without slim the route is returned");
   res = await q("order=desc&limit=1");
   let rows = await res.json();
   assert(res.status === 200 && rows.length === 1 && rows[0].id === logs[0].id, "order=desc&limit=1 returns only the newest log");

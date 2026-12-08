@@ -9,7 +9,7 @@ import { keys, useTimeline } from "../api/hooks";
 import { getAdherence } from "../api/schedule";
 import { useAuth } from "../context/AuthContext";
 import { dayKey, heatLevel, heatmapWeeks, volumeBuckets, weeklyAdherence, windowStart } from "../lib/trends";
-import type { HeatCell, Period } from "../lib/trends";
+import type { HeatCell, Period, VolumeMetric } from "../lib/trends";
 
 const WEEKS = 53; // calendar columns: a year, ending with the current week
 
@@ -23,6 +23,17 @@ const HEAT = ["#334155", "#1757ac", "#338ced", "#9dc8f7"];
 const AXIS = "#94a3b8";
 
 const card = "bg-slate-800 rounded-xl p-4 shadow-md";
+
+const METRICS: Record<VolumeMetric, { title: string; unit: string; empty: string }> = {
+  sessions: { title: "Sessions", unit: "sessions", empty: "No workouts logged in this period." },
+  hours: { title: "Hours", unit: "hrs", empty: "No workouts with a duration logged in this period." },
+  miles: { title: "Miles", unit: "mi", empty: "No runs or hikes logged in this period." },
+};
+const round1 = (n: number) => Math.round(n * 10) / 10;
+const toggle = (on: boolean, i: number, last: number) =>
+  `px-3 py-1 text-xs font-medium ${i === 0 ? "rounded-l" : i === last ? "rounded-r" : ""} ${
+    on ? "bg-blue-600 text-white" : "bg-slate-700 text-gray-300 hover:bg-slate-600"
+  }`;
 
 function Stat({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
   return (
@@ -107,6 +118,7 @@ export default function Trends() {
   const today = useMemo(() => new Date(), []);
   const from = useMemo(() => windowStart(today, WEEKS), [today]);
   const [period, setPeriod] = useState<Period>("week");
+  const [metric, setMetric] = useState<VolumeMetric>("sessions");
 
   const timelineQuery = useTimeline(from);
   const range = { from: dayKey(windowStart(today, 52)), to: dayKey(today) };
@@ -130,16 +142,18 @@ export default function Trends() {
   const weeks = useMemo(() => heatmapWeeks(entries, today, WEEKS), [entries, today]);
   const activeDays = weeks.flat().filter((c) => c.count > 0).length;
 
-  const buckets = useMemo(() => volumeBuckets(entries, period, today, 12), [entries, period, today]);
-  // Only activities with sessions in the window get a series (and a colour).
+  const buckets = useMemo(() => volumeBuckets(entries, period, today, 12, metric), [entries, period, today, metric]);
+  // Colours follow the activities logged this year, so they stay put when
+  // the measure changes; a series is drawn only if it has something to show.
   const logged = workouts.filter((a) => entries.some((e) => e.slug === a.slug));
+  const shown = (slug: string) => buckets.some((b) => (b.counts[slug] ?? 0) > 0);
   const named = logged.slice(0, SERIES.length);
   const folded = logged.slice(SERIES.length).map((a) => a.slug);
   const volumeData = buckets.map((b) => ({
     label: format(b.start, period === "week" ? "MMM d" : "MMM yyyy"),
     total: b.total,
-    ...b.counts,
-    __other: folded.reduce((n, slug) => n + (b.counts[slug] ?? 0), 0),
+    ...Object.fromEntries(Object.entries(b.counts).map(([slug, n]) => [slug, round1(n)])),
+    __other: round1(folded.reduce((n, slug) => n + (b.counts[slug] ?? 0), 0)),
   }));
 
   const adherence = adherenceQuery.data;
@@ -181,31 +195,35 @@ export default function Trends() {
 
       <section className={card}>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <h2 className="text-xl font-semibold text-white">Sessions per {period}</h2>
-          <div className="flex" role="group" aria-label="Group sessions by">
-            {(["week", "month"] as const).map((p, i) => (
-              <button
-                key={p}
-                type="button"
-                aria-pressed={period === p}
-                onClick={() => setPeriod(p)}
-                className={`px-3 py-1 text-xs font-medium ${i === 0 ? "rounded-l" : "rounded-r"} ${
-                  period === p ? "bg-blue-600 text-white" : "bg-slate-700 text-gray-300 hover:bg-slate-600"
-                }`}
-              >
-                {p === "week" ? "12 weeks" : "12 months"}
-              </button>
-            ))}
+          <h2 className="text-xl font-semibold text-white">
+            {METRICS[metric].title} per {period}
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            <div className="flex" role="group" aria-label="Measure">
+              {(["sessions", "hours", "miles"] as const).map((m, i) => (
+                <button key={m} type="button" aria-pressed={metric === m} onClick={() => setMetric(m)} className={toggle(metric === m, i, 2)}>
+                  {METRICS[m].title}
+                </button>
+              ))}
+            </div>
+            <div className="flex" role="group" aria-label="Group sessions by">
+              {(["week", "month"] as const).map((p, i) => (
+                <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)} className={toggle(period === p, i, 1)}>
+                  {p === "week" ? "12 weeks" : "12 months"}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
+        {metric === "hours" && <p className="text-sm text-gray-400 mb-2">Counts only sessions logged with a duration; lifting sessions have none.</p>}
         {volumeData.every((b) => b.total === 0) ? (
-          <p className="text-gray-400 italic">No workouts logged in this period.</p>
+          <p className="text-gray-400 italic">{METRICS[metric].empty}</p>
         ) : (
           <ResponsiveContainer width="100%" height={300}>
             <BarChart data={volumeData} margin={{ top: 5, right: 10, bottom: 0, left: -20 }}>
               <CartesianGrid stroke="#334155" strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="label" stroke={AXIS} fontSize={12} tickMargin={6} />
-              <YAxis stroke={AXIS} fontSize={12} allowDecimals={false} />
+              <YAxis stroke={AXIS} fontSize={12} allowDecimals={metric !== "sessions"} />
               <Tooltip
                 cursor={{ fill: "#ffffff", fillOpacity: 0.06 }}
                 content={({ active, payload, label }) => {
@@ -214,7 +232,7 @@ export default function Trends() {
                   return (
                     <div className={tooltipBox}>
                       <div className="font-semibold">
-                        {period === "week" ? `Week of ${label}` : label} · {rows.reduce((n, p) => n + Number(p.value), 0)} sessions
+                        {period === "week" ? `Week of ${label}` : label} · {round1(rows.reduce((n, p) => n + Number(p.value), 0))} {METRICS[metric].unit}
                       </div>
                       {rows.map((p) => (
                         <div key={String(p.dataKey)} className="flex items-center gap-2">
@@ -227,9 +245,12 @@ export default function Trends() {
                 }}
               />
               <Legend wrapperStyle={{ fontSize: 12, color: "#e2e8f0" }} formatter={(value) => <span className="text-gray-200">{value}</span>} />
-              {named.map((a, i) => (
-                <Bar key={a.slug} dataKey={a.slug} name={a.display_name} stackId="sessions" fill={SERIES[i]} stroke={SURFACE} strokeWidth={2} maxBarSize={36} />
-              ))}
+              {named.map(
+                (a, i) =>
+                  shown(a.slug) && (
+                    <Bar key={a.slug} dataKey={a.slug} name={a.display_name} stackId="sessions" fill={SERIES[i]} stroke={SURFACE} strokeWidth={2} maxBarSize={36} />
+                  )
+              )}
               {folded.length > 0 && <Bar dataKey="__other" name="Other" stackId="sessions" fill={OTHER} stroke={SURFACE} strokeWidth={2} maxBarSize={36} />}
             </BarChart>
           </ResponsiveContainer>

@@ -10,7 +10,10 @@ import { installFakeApi } from "../../test/fakeApi";
 import type { FakeLocation, FakeLog } from "../../test/fakeApi";
 
 vi.mock("react-leaflet", async () => (await import("../../test/leafletMock")).leafletMock);
-vi.mock("../../context/AuthContext", () => ({ useActivityId: (slug: string) => `act-${slug}` }));
+vi.mock("../../context/AuthContext", () => ({
+  useActivityId: (slug: string) => `act-${slug}`,
+  useAuth: () => ({ activities: [], refreshActivities: async () => {} }),
+}));
 
 import { activityCards, activityPages } from "./registry";
 

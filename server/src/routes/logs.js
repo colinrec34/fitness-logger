@@ -82,8 +82,9 @@ router.get('/latest', async (req, res, next) => {
 })
 
 // GET /api/logs/timeline?from=ISO[&to=ISO]: when the caller logged what,
-// across all activities, as [{ slug, datetime }] oldest first and without the
-// log bodies. The Trends page builds its calendar and volume charts from it.
+// across all activities, as [{ slug, datetime, meters?, seconds? }] oldest
+// first and without the log bodies (distance and duration where the log has
+// them). The Trends page builds its calendar and volume charts from it.
 router.get('/timeline', async (req, res, next) => {
   try {
     const from = parseDatetime(req.query.from)
@@ -95,14 +96,25 @@ router.get('/timeline', async (req, res, next) => {
     }
     const rows = await prisma.log.findMany({
       where: { user_id: req.userId, datetime: { gte: from, ...(to && { lte: to }) } },
-      select: { datetime: true, activity: { select: { slug: true } } },
+      select: { datetime: true, data: true, activity: { select: { slug: true } } },
       orderBy: { datetime: 'asc' },
     })
-    res.json(rows.map((r) => ({ slug: r.activity.slug, datetime: r.datetime })))
+    res.json(rows.map((r) => ({ slug: r.activity.slug, datetime: r.datetime, ...timelineAmounts(r.data) })))
   } catch (err) {
     next(err)
   }
 })
+
+// Distance (runs, hikes) and duration of a log, where it recorded them.
+// Routes store seconds; session forms store minutes as duration or duration_min.
+function timelineAmounts(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return {}
+  const positive = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null)
+  const meters = positive(data.distance)
+  const minutes = positive(data.duration_min) ?? positive(data.duration)
+  const seconds = positive(data.moving_time) ?? positive(data.elapsed_time) ?? (minutes && minutes * 60)
+  return { ...(meters && { meters }), ...(seconds && { seconds }) }
+}
 
 // A location may only be attached if it is the caller's own. Returns an error
 // string, or null when location_id is absent/valid.

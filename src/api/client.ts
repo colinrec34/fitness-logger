@@ -201,6 +201,8 @@ export const latestLogTimes = () => apiFetch<{ slug: string; datetime: string }[
 export interface TimelineEntry {
   slug: string;
   datetime: string;
+  meters?: number; // distance, for runs and hikes
+  seconds?: number; // duration, where the log has one
 }
 
 export const listTimeline = (from: Date) =>

@@ -5,6 +5,8 @@ import type { AdherenceDay } from "../api/schedule";
 export interface TimelineEntry {
   slug: string;
   datetime: string;
+  meters?: number;
+  seconds?: number;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -54,12 +56,21 @@ export type Period = "week" | "month";
 export interface VolumeBucket {
   start: Date;
   total: number;
-  counts: Record<string, number>; // sessions per slug
+  counts: Record<string, number>; // amount per slug
 }
 
-// Sessions per activity for each of the last `n` weeks or months, oldest
-// first, including empty ones.
-export function volumeBuckets(entries: TimelineEntry[], period: Period, today: Date, n: number): VolumeBucket[] {
+// What a bar measures: how many sessions, their hours, or their miles.
+export type VolumeMetric = "sessions" | "hours" | "miles";
+const amount: Record<VolumeMetric, (e: TimelineEntry) => number> = {
+  sessions: () => 1,
+  hours: (e) => (e.seconds ?? 0) / 3600,
+  miles: (e) => (e.meters ?? 0) / 1609.34,
+};
+
+// Sessions (or hours, or miles) per activity for each of the last `n` weeks
+// or months, oldest first, including empty ones. An entry without the
+// measured amount adds nothing.
+export function volumeBuckets(entries: TimelineEntry[], period: Period, today: Date, n: number, metric: VolumeMetric = "sessions"): VolumeBucket[] {
   const startOf = (d: Date) => (period === "week" ? weekStart(d) : new Date(d.getFullYear(), d.getMonth(), 1));
   const current = startOf(today);
   const buckets: VolumeBucket[] = Array.from({ length: n }, (_, i) => {
@@ -71,8 +82,10 @@ export function volumeBuckets(entries: TimelineEntry[], period: Period, today: D
   for (const e of entries) {
     const bucket = index.get(dayKey(startOf(new Date(e.datetime))));
     if (!bucket) continue;
-    bucket.total++;
-    bucket.counts[e.slug] = (bucket.counts[e.slug] ?? 0) + 1;
+    const value = amount[metric](e);
+    if (value <= 0) continue;
+    bucket.total += value;
+    bucket.counts[e.slug] = (bucket.counts[e.slug] ?? 0) + value;
   }
   return buckets;
 }

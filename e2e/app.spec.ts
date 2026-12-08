@@ -100,10 +100,24 @@ test("runs show their numbers and Trends counts them", async ({ page, request })
   await expect(page.getByRole("heading", { name: /Morning Run/ })).toBeVisible();
   await expect(page.getByText("5.00 mi · 279 ft · 42m 30s · 8:30 / mi")).toBeVisible();
 
+  // Records, and a weekly goal that sticks.
+  const records = page.getByRole("region", { name: "Records" });
+  await expect(records.getByRole("listitem").filter({ hasText: "Longest run" })).toContainText("5.00 mi");
+  await expect(records.getByRole("listitem").filter({ hasText: "Best pace, 5 km or longer" })).toContainText("8:30 / mi");
+  const weekly = page.getByRole("region", { name: "Weekly mileage" });
+  await weekly.getByRole("button", { name: "Set a weekly goal" }).click();
+  await weekly.getByLabel("Weekly goal (miles)").fill("12");
+  await weekly.getByRole("button", { name: "Save" }).click();
+  await expect(weekly.getByRole("progressbar")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Weekly mileage" })).toContainText("of 12 mi");
+
   await page.goto("/trends");
   await expect(page.getByRole("heading", { name: "Workout calendar" })).toBeVisible();
   await expect(page.getByText("Workouts", { exact: true }).locator("..")).toContainText("2");
   await expect(page.getByRole("img", { name: /: Running$/ })).toHaveCount(2);
+  await page.getByRole("button", { name: "Miles", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Miles per week" })).toBeVisible();
 });
 
 test("reloading an activity page or Trends keeps you there", async ({ page, request }) => {

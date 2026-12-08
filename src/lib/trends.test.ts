@@ -41,6 +41,23 @@ describe("volume", () => {
     expect(buckets[2].counts).toEqual({ lifting: 2 });
   });
 
+  it("sums hours or miles instead, skipping entries without that amount", () => {
+    const measured = [
+      { ...entry("running", 2026, 6, 8), meters: 1609.34 * 3, seconds: 1800 },
+      { ...entry("running", 2026, 6, 9), meters: 1609.34 * 2, seconds: 1200 },
+      { ...entry("basketball", 2026, 6, 9), seconds: 3600 },
+      entry("lifting", 2026, 6, 10),
+    ];
+    const miles = volumeBuckets(measured, "week", today, 1, "miles")[0];
+    expect(miles.total).toBeCloseTo(5);
+    expect(Object.keys(miles.counts)).toEqual(["running"]);
+    const hours = volumeBuckets(measured, "week", today, 1, "hours")[0];
+    expect(hours.total).toBeCloseTo(1 + 50 / 60);
+    expect(hours.counts.basketball).toBeCloseTo(1);
+    expect(hours.counts.lifting).toBeUndefined();
+    expect(volumeBuckets(measured, "week", today, 1)[0].total).toBe(4);
+  });
+
   it("counts per calendar month across a year boundary", () => {
     const jan = new Date(2026, 0, 15);
     const buckets = volumeBuckets([entry("lifting", 2025, 12, 31, 23), entry("lifting", 2026, 1, 1, 0)], "month", jan, 3);
