@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MapContainer, TileLayer, Tooltip, Marker } from "react-leaflet";
+import "../../../lib/leafletIconFix";
 import type { LatLngBoundsExpression } from "leaflet";
 import { format } from "date-fns";
 

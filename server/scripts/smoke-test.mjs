@@ -247,6 +247,20 @@ async function main() {
   const merged = (await res.json()).settings;
   assert(merged?.counts_as_workout === true && merged?.other === 1, "activity settings are merged, not replaced");
 
+  // Export: everything of the caller's, nothing of anyone else's, no password.
+  res = await fetch(`${BASE}/api/export`);
+  assert(res.status === 401, "GET /api/export without a token is rejected");
+  res = await fetch(`${BASE}/api/export`, { headers: auth });
+  const exportText = await res.text();
+  const exported = JSON.parse(exportText);
+  assert(res.status === 200 && /attachment/.test(res.headers.get("content-disposition") ?? ""), "GET /api/export is a download");
+  assert(
+    exported.user.email === email && exported.activities.some((a) => a.id === activity.id) && exported.locations.length === 1,
+    "export holds the caller's account, activities and locations"
+  );
+  assert(exported.logs.some((l) => l.id === logId) && exported.logs.every((l) => l.user_id === exported.activities[0].user_id), "export holds only the caller's logs");
+  assert(!exportText.includes("password") && !exportText.includes("Other Golf"), "export leaks no password or other users' data");
+
   res = await fetch(`${BASE}/api/logs/${logId}`, { method: "DELETE", headers: auth });
   assert(res.status === 200, "DELETE /api/logs/:id returns 200");
   res = await fetch(`${BASE}/api/logs?activity_id=${activity.id}`, { headers: auth });

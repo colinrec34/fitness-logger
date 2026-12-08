@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { useLocation } from "react-router-dom";
+import { downloadExport } from "../api/client";
+import { errorMessage, toast } from "../lib/toast";
 import ManageActivities from "../components/ManageActivities";
 import WeeklyScheduleEditor from "../components/WeeklyScheduleEditor";
 
@@ -7,6 +9,7 @@ export default function Settings() {
   // Bumped when activities change, so the schedule editor re-reads which
   // workouts can be planned.
   const [activitiesVersion, setActivitiesVersion] = useState(0);
+  const [exporting, setExporting] = useState(false);
 
   // Links like /settings#schedule (from the Home "This Week" card) jump to
   // the schedule section. The router doesn't scroll to hashes on its own, and
@@ -34,6 +37,28 @@ export default function Settings() {
         Changes apply from today onward, so past days are still judged against the plan you had then.
       </p>
       <WeeklyScheduleEditor onLoaded={scrollToHash} activitiesVersion={activitiesVersion} />
+
+      <h2 className="text-xl font-bold mt-12 mb-2 text-white">💾 Your Data</h2>
+      <p className="text-gray-400 mb-4">
+        Download everything you've logged (activities, locations, logs and schedules) as a single JSON file.
+      </p>
+      <button
+        type="button"
+        disabled={exporting}
+        onClick={async () => {
+          setExporting(true);
+          try {
+            await downloadExport();
+          } catch (err) {
+            toast.error(errorMessage(err, "Couldn't export your data."));
+          } finally {
+            setExporting(false);
+          }
+        }}
+        className="bg-slate-700 hover:bg-slate-600 px-4 py-2 rounded disabled:opacity-40 mb-16"
+      >
+        {exporting ? "Preparing..." : "Download my data"}
+      </button>
     </div>
   );
 }

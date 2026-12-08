@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { MapContainer, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
+import "../../../lib/leafletIconFix";
 import type { LatLngBoundsExpression } from "leaflet";
 import polyline from "@mapbox/polyline";
 

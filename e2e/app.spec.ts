@@ -1,0 +1,118 @@
+import { expect, test } from "@playwright/test";
+import { createUser, daysAgo, field, seedRun, signIn } from "./helpers";
+
+test("sign up through the form lands on a dashboard with the starter activities", async ({ page }) => {
+  const email = `e2e-ui-${Date.now()}-${test.info().project.name}@example.com`;
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login$/);
+  await page.getByRole("button", { name: /sign up/i }).last().click();
+  await page.locator('input[type="email"]').fill(email);
+  await page.locator('input[type="password"]').fill("e2e-password");
+  await page.locator('button[type="submit"]').click();
+
+  await expect(page.getByRole("heading", { name: /This Week/ })).toBeVisible();
+  const nav = page.getByRole("navigation");
+  await expect(nav.getByRole("link", { name: "Weight" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Lifting" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Trends" })).toBeVisible();
+});
+
+test("add, rename and hide an activity in Settings", async ({ page, request }) => {
+  await signIn(page, await createUser(request));
+  await page.goto("/settings");
+  const nav = page.getByRole("navigation");
+
+  await page.getByRole("button", { name: "+ Tennis" }).click();
+  await expect(nav.getByRole("link", { name: "Tennis" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "+ Tennis" })).toHaveCount(0);
+
+  const row = page.getByRole("listitem").filter({ hasText: "Tennis" });
+  await row.getByRole("button", { name: "Rename" }).click();
+  await page.getByLabel("New name for Tennis").fill("Pickleball");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(nav.getByRole("link", { name: "Pickleball" })).toBeVisible();
+
+  await page.getByRole("listitem").filter({ hasText: "Pickleball" }).getByLabel("Show in navbar and dashboard").click(); // saves, then re-renders unchecked
+  await expect(nav.getByRole("link", { name: "Pickleball" })).toHaveCount(0);
+  await expect(page.getByText("Pickleball (hidden)")).toBeVisible();
+});
+
+test("log, edit and delete a session", async ({ page, request }) => {
+  const session = await createUser(request);
+  const basketball = await session.addActivity("basketball");
+  await session.api("POST", "/locations", { activity_id: basketball, name: "Rec Center", lat: 39.74, lon: -104.99 });
+  await signIn(page, session);
+  await page.goto("/basketball");
+
+  await expect(page.getByText("No sessions logged yet.")).toBeVisible();
+  await field(page, "Location").selectOption({ label: "Rec Center" });
+  await field(page, "Games").fill("3");
+  await field(page, "Players").fill("8");
+  await page.getByRole("button", { name: "Save Session" }).click();
+
+  const history = page.getByRole("listitem").filter({ hasText: "60 min · 3 games · 8 players" });
+  await expect(history).toBeVisible();
+  await expect(history).toContainText("Rec Center");
+
+  // Today's session is now loaded for editing; saving updates it in place.
+  await expect(page.getByText(/Editing the entry from/)).toBeVisible();
+  await field(page, "Games").fill("5");
+  await page.getByRole("button", { name: "Update Session" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "60 min · 5 games · 8 players" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: /\d+ min · \d+ games/ })).toHaveCount(1);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("listitem").filter({ hasText: "60 min · 5 games" }).getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("No sessions logged yet.")).toBeVisible();
+});
+
+test("lifting opens a lift prefilled from the last session and saves only that lift", async ({ page, request }) => {
+  const session = await createUser(request);
+  await session.api("POST", "/logs", {
+    activity_id: await session.activityId("lifting"),
+    datetime: daysAgo(3),
+    data: { squat: { warmup: [{ reps: 5, weight: 45, sets: 2 }], work: [{ reps: 5, weight: 225, sets: 3 }] }, notes: "" },
+  });
+  await signIn(page, session);
+  await page.goto("/lifting");
+
+  await expect(page.getByText(/^Last: 225 × 5 × 3/)).toBeVisible();
+  await page.getByRole("button", { name: "Log Back Squat" }).click();
+  const weight = page.getByLabel("Back Squat working set 1 weight");
+  await expect(weight).toHaveValue("225");
+  await weight.fill("230");
+  await page.getByRole("button", { name: "Save Session" }).click();
+
+  await expect(page.getByText(/New record: Back Squat 230 lbs/)).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Back Squat: 230 lbs" })).toBeVisible();
+  // The chart's record tile reflects it.
+  await expect(page.getByText("Heaviest").locator("..")).toContainText("230 lbs");
+});
+
+test("runs show their numbers and Trends counts them", async ({ page, request }) => {
+  const session = await createUser(request);
+  await session.addActivity("running");
+  await seedRun(session, "running", 2, 5, 42.5, "Morning Run");
+  await seedRun(session, "running", 9, 3.1, 27, "Easy Run");
+  await signIn(page, session);
+
+  await page.goto("/running");
+  await expect(page.getByRole("heading", { name: /Morning Run/ })).toBeVisible();
+  await expect(page.getByText("5.00 mi · 279 ft · 42m 30s · 8:30 / mi")).toBeVisible();
+
+  await page.goto("/trends");
+  await expect(page.getByRole("heading", { name: "Workout calendar" })).toBeVisible();
+  await expect(page.getByText("Workouts", { exact: true }).locator("..")).toContainText("2");
+  await expect(page.getByRole("img", { name: /: Running$/ })).toHaveCount(2);
+});
+
+test("reloading an activity page or Trends keeps you there", async ({ page, request }) => {
+  await signIn(page, await createUser(request));
+  for (const path of ["/lifting", "/trends", "/settings"]) {
+    await page.goto(path);
+    await page.reload();
+    await expect(page.getByText("404")).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await expect(page.getByRole("heading").first()).toBeVisible();
+  }
+});

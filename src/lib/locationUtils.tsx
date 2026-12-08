@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import type { LatLngExpression, LatLngBoundsExpression } from "leaflet";
 import { useMap } from "react-leaflet";
+import "./leafletIconFix";
 
 interface MinimalLocation {
   id: string;

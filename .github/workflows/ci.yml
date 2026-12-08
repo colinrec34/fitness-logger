@@ -79,3 +79,11 @@ jobs:
           timeout 30 bash -c 'until curl -sf http://localhost:3000/api/health >/dev/null; do sleep 1; done'
           node scripts/smoke-test.mjs
           kill $SERVER_PID
+
+      - name: Install browser for end-to-end tests
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end browser tests
+        env:
+          E2E_DATABASE_URL: postgresql://fitness:password@localhost:5432/fitness
+        run: npm run test:e2e

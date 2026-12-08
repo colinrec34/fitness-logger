@@ -8,6 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:e2e": "node e2e/run.mjs",
+    "screenshots": "SCREENSHOT_DIR=${SCREENSHOT_DIR:-e2e/screenshots} node e2e/run.mjs screenshots",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -29,6 +31,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.25.0",
+    "@playwright/test": "^1.65.2",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.14",
     "@types/leaflet": "^1.9.18",

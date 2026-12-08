@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { LatLngExpression } from "leaflet";
 import { format } from "date-fns";
 import { MapContainer, TileLayer, Marker, Tooltip } from "react-leaflet";
+import "../../../lib/leafletIconFix";
 
 import { createLocation } from "../../../api/client";
 import type { LocationRow } from "../../../api/client";

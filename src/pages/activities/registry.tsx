@@ -1,22 +1,28 @@
 // Which component renders each activity slug: its page (routes) and its
 // dashboard card (Home). Session and route activities are driven by config;
 // only weight, lifting and golf have their own page components.
+//
+// Everything is loaded lazily, so Leaflet and recharts are only downloaded by
+// the pages that use them. Render these inside a <Suspense>.
+import { lazy } from "react";
 import type { FC } from "react";
 
-import Weight from "./weight/Weight";
-import WeightHomeCard from "./weight/WeightHomeCard";
-import Lifting from "./lifting/Lifting";
-import LiftingHomeCard from "./lifting/LiftingHomeCard";
-import Golfing from "./golfing/Golfing";
-import { SessionPage } from "./session/SessionActivityPage";
-import SessionHomeCard from "./session/SessionHomeCard";
 import { sessionConfigs } from "./session/config";
-import RouteActivityPage from "./route/RouteActivityPage";
-import RouteHomeCard from "./route/RouteHomeCard";
 import { routeConfigs } from "./route/types";
 
-export const activityPages: Record<string, FC> = { weight: Weight, lifting: Lifting };
-export const activityCards: Record<string, FC> = { weight: WeightHomeCard, lifting: LiftingHomeCard };
+const SessionPage = lazy(() => import("./session/SessionActivityPage").then((m) => ({ default: m.SessionPage })));
+const SessionHomeCard = lazy(() => import("./session/SessionHomeCard"));
+const RouteActivityPage = lazy(() => import("./route/RouteActivityPage"));
+const RouteHomeCard = lazy(() => import("./route/RouteHomeCard"));
+
+export const activityPages: Record<string, FC> = {
+  weight: lazy(() => import("./weight/Weight")),
+  lifting: lazy(() => import("./lifting/Lifting")),
+};
+export const activityCards: Record<string, FC> = {
+  weight: lazy(() => import("./weight/WeightHomeCard")),
+  lifting: lazy(() => import("./lifting/LiftingHomeCard")),
+};
 
 // Each config gets its own component identity, so navigating between two
 // session activities remounts the page with fresh form state.
@@ -24,7 +30,7 @@ for (const config of Object.values(sessionConfigs)) {
   activityPages[config.slug] = () => <SessionPage config={config} />;
   activityCards[config.slug] = () => <SessionHomeCard config={config} />;
 }
-activityPages.golfing = Golfing;
+activityPages.golfing = lazy(() => import("./golfing/Golfing"));
 
 for (const config of Object.values(routeConfigs)) {
   activityPages[config.slug] = () => <RouteActivityPage config={config} />;

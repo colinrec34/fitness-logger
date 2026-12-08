@@ -10,11 +10,20 @@ npm run build     # tsc + vite build
 npm run lint      # eslint
 npm test          # vitest (jsdom): pure helpers, useLogEditor, page render tests
 npm run preview   # preview production build
+npm run test:e2e  # Playwright browser tests (needs `npm run build` first)
+npm run screenshots  # full-page PNGs of every page into e2e/screenshots
 ```
 
 Frontend tests live next to the code as `*.test.ts(x)`. `src/pages/activities/pages.test.tsx`
 renders the real pages and cards against an in-memory API (`src/test/fakeApi.ts`) with only
-Leaflet and the auth context stubbed; there is no browser test.
+Leaflet and the auth context stubbed.
+
+Browser tests live in `e2e/` (Playwright, a desktop and a phone-sized Chromium). Don't call
+`playwright test` directly: `e2e/run.mjs` starts a throwaway Postgres container (`fl-e2e-pg`,
+port 55433; or uses `E2E_DATABASE_URL`, as CI does), applies migrations, serves the built
+`dist/` from the Express server on port 3097, runs the specs and tears it all down. Specs make
+their own account through the API (`e2e/helpers.ts`: `createUser`, `signIn`). Headless Chromium
+needs `npx playwright install chromium` plus its system libraries.
 
 `server/` has `dev`/`start`, `db:migrate` (create a migration in dev) and `db:deploy`, plus:
 `npm run test:schedule` — unit checks for the schedule/streak logic (no DB).
@@ -32,9 +41,12 @@ editing `schema.prisma` run `npm run db:migrate` to generate one. The container 
 `.github/workflows/ci.yml` runs on every push and PR: frontend build, lint and
 tests, then `prisma migrate deploy`, a check that the migrations match
 `schema.prisma`, and the backend smoke tests above against a Postgres
-service container. This is a safety-net status check on GitHub, not a
-deploy gate — `origin`'s second push URL triggers the home server's deploy
-hook the instant `main` is pushed, independent of whether CI has finished.
+service container. It then runs the browser tests. This is a safety-net status check on
+GitHub, not a deploy gate: `origin` has two push URLs (GitHub and the home
+server's bare repo, `~/git/fitness-logger.git`), and the bare repo's
+`post-receive` hook redeploys the instant `main` is pushed, whether or not CI
+has finished. A clone without that second push URL only pushes to GitHub and
+deploys nothing.
 
 ### On-course HTTPS access
 
@@ -72,6 +84,8 @@ The `/settings` page (`src/pages/Settings.tsx`) manages activities through `Mana
 
 Signup creates the starter activities (`STARTER_SLUGS`: weight, lifting), so a new account is not empty.
 
+Pages and cards in the registry, plus Settings and Trends, are `React.lazy` chunks rendered inside `<Suspense>`, so Leaflet and recharts load only on pages that use them (`leafletIconFix` is imported by the map components, not the entry point).
+
 This means adding a new activity type requires: an entry in the registry and in `server/src/lib/activityTypes.js` (users then add it from Settings). For a "session at a location" activity that is just a config object in `src/pages/activities/session/config.ts` (fields, history summary, stats, card rows); no new component. Components never hardcode an activity id: each user has their own rows, so pages and cards resolve theirs with `useActivityId(slug)` from `AuthContext`. `AuthContext` waits for the activity list before clearing `loading` (routes depend on it) and exposes `activitiesError` if it can't be loaded.
 
 ### Database tables
@@ -83,6 +97,8 @@ This means adding a new activity type requires: an entry in the registry and in 
 - `schedules` — versioned weekly workout plan: `effective_from` (date), `timezone` (IANA), `days` (JSON, ISO weekday `"1"`–`"7"` → `"rest"` | `"any"` | `[slugs]`). One row per edit day; see "Weekly schedule" below.
 
 `GET /api/logs?activity_id=` also takes `from`, `to` (ISO, inclusive), `order=asc|desc` and `limit`, so callers fetch only what they show (a dashboard card asks for `order=desc&limit=1`). `POST /api/logs` upserts on `(activity_id, datetime)` (the exact instant). Editing goes through `PATCH /api/logs/:id` and `DELETE /api/logs/:id` instead: manual-entry pages use `useLogEditor` (`src/lib/useLogEditor.ts`), which loads the existing log when a day that has one is picked (adopting its time), so saving updates that log by id rather than writing a second one a few minutes apart. `EditingBanner` / `LogRowActions` (`src/components/LogEditControls.tsx`) are the shared edit/delete UI.
+
+`GET /api/export` returns everything the caller owns (account email, activities, locations, logs, schedules) as one JSON download; Settings has the button.
 
 `PATCH /api/activities/:id` merges `settings` into the existing object (send a key as `null` to drop it) rather than replacing it.
 

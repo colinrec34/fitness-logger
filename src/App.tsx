@@ -1,5 +1,5 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
-import "leaflet/dist/leaflet.css";
 
 import { useAuth } from "./context/AuthContext";
 
@@ -10,11 +10,13 @@ import ErrorBoundary from "./components/ErrorBoundary";
 
 import Login from "./pages/Login";
 import Home from "./pages/Home";
-import Settings from "./pages/Settings";
 import NotFound from "./pages/NotFound";
 
 import Toaster from "./components/Toaster";
-import Trends from "./pages/Trends";
+
+// Loaded on demand, like the activity pages in the registry.
+const Settings = lazy(() => import("./pages/Settings"));
+const Trends = lazy(() => import("./pages/Trends"));
 import { activityPages } from "./pages/activities/registry";
 
 export default function App() {
@@ -48,6 +50,7 @@ export default function App() {
           <div className="relative z-10 flex flex-col min-h-screen">
             <Navbar />
             <main className="flex-grow p-4 w-full">
+              <Suspense fallback={<p className="p-6 text-gray-400 italic">Loading...</p>}>
               <Routes>
                 <Route path="/login" element={<Login />} />
                 <Route
@@ -91,6 +94,7 @@ export default function App() {
                 })}
                 <Route path="*" element={<NotFound />} />
               </Routes>
+              </Suspense>
             </main>
           </div>
         </ErrorBoundary>

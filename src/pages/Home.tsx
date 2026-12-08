@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useLatestLogTimes } from "../api/hooks";
@@ -48,7 +49,12 @@ export default function Home() {
           <CardGrid cols="grid-cols-1 md:grid-cols-2 gap-4">
             {progress.map((a) => {
               const Card = cardComponents[a.slug];
-              return <Card key={a.slug} />;
+              return (
+                // Each card loads its own code; one slow card doesn't hold up the rest.
+                <Suspense key={a.slug} fallback={<div className="bg-slate-800 rounded-lg p-6 h-40 animate-pulse" />}>
+                  <Card />
+                </Suspense>
+              );
             })}
           </CardGrid>
         ) : (
@@ -72,7 +78,12 @@ export default function Home() {
           <CardGrid cols="grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {outdoor.map((a) => {
               const Card = cardComponents[a.slug];
-              return <Card key={a.slug} />;
+              return (
+                // Each card loads its own code; one slow card doesn't hold up the rest.
+                <Suspense key={a.slug} fallback={<div className="bg-slate-800 rounded-lg p-6 h-40 animate-pulse" />}>
+                  <Card />
+                </Suspense>
+              );
             })}
           </CardGrid>
         ) : (

@@ -126,6 +126,17 @@ export const auth = {
 };
 
 // ── activities ───────────────────────────────────────────────────────────────
+// Downloads everything the caller owns as a JSON file.
+export async function downloadExport(): Promise<void> {
+  const data = await apiFetch<unknown>("/export");
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `fitness-logger-export-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export const listActivities = () => apiFetch<Activity[]>("/activities");
 
 // A kind of activity the app has a page for. `imported` types have no entry

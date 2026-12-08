@@ -4,7 +4,8 @@ import { describeWork, liftHistory, liftRecords, unitFor } from "./lifts";
 import type { LiftDef, LiftHistoryPoint } from "./lifts";
 import type { LogRow } from "./types";
 
-const COLORS = ["#4ade80", "#60a5fa", "#f87171", "#fbbf24", "#c084fc", "#2dd4bf"];
+// Same validated series colours as the Trends page (slate-800 surface).
+const COLORS = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef"];
 
 const shortDate = (iso: string) => format(new Date(iso), "MMM d, yyyy");
 
@@ -73,7 +74,7 @@ function LiftChart({ def, history, color }: { def: LiftDef; history: LiftHistory
                   );
                 }}
               />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Legend wrapperStyle={{ fontSize: 12 }} formatter={(value) => <span className="text-gray-200">{value}</span>} />
               <Line type="monotone" name={valueName} dataKey="value" stroke={color} strokeWidth={3} dot={{ r: 3 }} activeDot={{ r: 6 }} />
               <Line
                 type="monotone"

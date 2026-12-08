@@ -84,16 +84,30 @@ export default function WeightProgress() {
         <ResponsiveContainer width="100%" height="100%">
           <LineChart
             data={chartData}
-            margin={{ top: 10, right: 20, bottom: 5, left: -24 }}
+            margin={{ top: 10, right: 20, bottom: 5, left: 0 }}
           >
-            <XAxis dataKey="date" fontSize={12} tickMargin={6} />
-            <YAxis domain={["dataMin - 2", "dataMax + 2"]} fontSize={12} />
+            <XAxis
+              dataKey="date"
+              fontSize={12}
+              tickMargin={6}
+              stroke="#94a3b8"
+              minTickGap={40}
+              tickFormatter={(d) => format(new Date(d), "MMM d")}
+            />
+            <YAxis
+              // Whole-pound bounds, so ticks are round numbers.
+              domain={[(min: number) => Math.floor(min - 1), (max: number) => Math.ceil(max + 1)]}
+              allowDecimals={false}
+              width={44}
+              fontSize={12}
+              stroke="#94a3b8"
+            />
             <Tooltip
               content={({ active, payload, label }) =>
                 active && payload && payload.length ? (
                   <div className="bg-slate-600 p-3 rounded text-sm text-white shadow">
                     <p className="font-semibold">Date: {label}</p>
-                    <p>Weight: {payload[0].payload.weight} lbs</p>
+                    <p>Weight: {Math.round(payload[0].payload.weight * 10) / 10} lbs</p>
                     <p>7-day average: {payload[0].payload.average} lbs</p>
                   </div>
                 ) : null

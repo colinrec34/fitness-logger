@@ -13,6 +13,7 @@ import healthExportRoutes from './routes/healthExport.js'
 import latestActivityRoutes from './routes/latestActivity.js'
 import geocodeRoutes from './routes/geocode.js'
 import scheduleRoutes from './routes/schedule.js'
+import exportRoutes from './routes/export.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -37,7 +38,13 @@ app.use('/api/health-export', express.json({ limit: '250mb' }), healthExportRout
 
 app.use(express.json({ limit: '1mb' }))
 
-const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false })
+// Limits login and signup attempts. GET /api/auth/me runs on every page load
+// with a valid token, so it isn't counted (it used to be, which could lock a
+// user out after 30 reloads in 15 minutes).
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false,
+  skip: (req) => req.method === 'GET',
+})
 const writeLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, max: 300, standardHeaders: true, legacyHeaders: false,
   skip: (req) => req.method === 'GET',
@@ -54,6 +61,7 @@ app.use('/api/activities', writeLimiter, activityRoutes)
 app.use('/api/logs', writeLimiter, logRoutes)
 app.use('/api/locations', writeLimiter, locationRoutes)
 app.use('/api/schedule', writeLimiter, scheduleRoutes)
+app.use('/api/export', writeLimiter, exportRoutes)
 app.use('/api/geocode', geocodeLimiter, geocodeRoutes)
 
 // Serve the built frontend (present in the Docker image).

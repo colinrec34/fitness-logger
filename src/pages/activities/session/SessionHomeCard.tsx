@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { MapContainer, TileLayer, Marker, Popup, useMap } from "react-leaflet";
+import "../../../lib/leafletIconFix";
 import { format, formatDistanceToNow } from "date-fns";
 
 import Card from "../../../components/Card";

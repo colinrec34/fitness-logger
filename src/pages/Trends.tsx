@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -36,12 +36,18 @@ function Stat({ label, value, hint }: { label: string; value: string | number; h
 
 function Calendar({ weeks, nameOf }: { weeks: HeatCell[][]; nameOf: (slug: string) => string }) {
   const [hover, setHover] = useState<HeatCell | null>(null);
+  // On a narrow screen the year doesn't fit: start at the recent end.
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [weeks.length]);
   const describe = (cell: HeatCell) =>
     `${format(cell.day, "EEE, MMM d, yyyy")}: ${cell.count === 0 ? "no workouts" : cell.slugs.map(nameOf).join(", ")}`;
 
   return (
     <div>
-      <div className="overflow-x-auto scroll-hide">
+      <div ref={scroller} className="overflow-x-auto scroll-hide">
         <div className="inline-flex gap-[3px]" onMouseLeave={() => setHover(null)}>
           <div className="flex flex-col gap-[3px] pt-4 pr-1 text-[10px] leading-3 text-gray-400">
             {["Mon", "", "Wed", "", "Fri", "", "Sun"].map((d, i) => (
@@ -68,6 +74,7 @@ function Calendar({ weeks, nameOf }: { weeks: HeatCell[][]; nameOf: (slug: strin
                       aria-label={describe(cell)}
                       title={describe(cell)}
                       onMouseEnter={() => setHover(cell)}
+                      onClick={() => setHover(cell)}
                       className="w-3 h-3 rounded-sm hover:ring-1 hover:ring-white"
                       style={{ backgroundColor: HEAT[heatLevel(cell.count)] }}
                     />
@@ -79,7 +86,7 @@ function Calendar({ weeks, nameOf }: { weeks: HeatCell[][]; nameOf: (slug: strin
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 mt-3 text-xs text-gray-400">
-        <span className="min-h-4 text-gray-300">{hover ? describe(hover) : "Hover a day to see what you did."}</span>
+        <span className="min-h-4 text-gray-300">{hover ? describe(hover) : "Hover or tap a day to see what you did."}</span>
         <span className="flex items-center gap-1">
           None
           {HEAT.map((color, i) => (
