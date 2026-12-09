@@ -51,8 +51,9 @@ deploys nothing.
 ### On-course HTTPS access
 
 `fitness.home` (the nginx vhost, `deploy/nginx-fitness.conf`) is plain HTTP
-and LAN-only. Golf's live "Start a round" GPS shot tracking is parked on the
-`feature/golf-live-tracking` branch (not in `main`); it needs the app
+and LAN-only. Golf's live "Start a round" GPS shot tracking was taken out of
+`main` by `d6bdde3`; commit `587ef9a` is the last state that has it (its old
+branch was deleted). It needs the app
 reachable off-LAN over a secure context, since browsers refuse
 `navigator.geolocation` outside HTTPS. That access is still set up, and is
 also how to reach the app away from home: it's served by `tailscale serve --bg --https=443 http://127.0.0.1:3002` on
